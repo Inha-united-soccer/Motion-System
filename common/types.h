@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 constexpr std::size_t kJointCount = 22;
 using JointArray = std::array<float, kJointCount>;
@@ -12,4 +13,8 @@ enum class ButtonEvent { kPressDown = 0, kPressUp = 1, kLongPressStart = 5 };  /
 
 struct JointCommand {
   JointArray q{}, kp{}, kd{};  // q는 rad
+};
+
+struct Rgb {
+  uint8_t r, g, b;
 };

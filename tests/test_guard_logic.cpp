@@ -1,4 +1,4 @@
-#include "core/guard_logic.h"
+#include "guard/guard_logic.h"
 #include "check.h"
 using S = GuardLogic::State; using E = ButtonEvent; using M = RobotMode;
 static GuardLogic running() {

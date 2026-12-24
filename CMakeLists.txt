@@ -7,33 +7,43 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 add_compile_options(-Wall -Wextra)
+include_directories(${PROJECT_SOURCE_DIR})
 
-# core: 규칙만 있다. Booster SDK 없이 빌드하고 시험한다.
-file(GLOB CORE_SOURCES CONFIGURE_DEPENDS core/*.cpp)
-add_library(core STATIC ${CORE_SOURCES})
-target_include_directories(core PUBLIC ${PROJECT_SOURCE_DIR})
+# rules: 규칙과 자료. Booster SDK 없이 빌드하고, Mac에서도 시험한다.
+add_library(rules STATIC
+  common/config.cpp common/log.cpp
+  guard/guard_logic.cpp guard/command_watch.cpp
+  motion/motion_state.cpp motion/limp.cpp
+  robot/joints.cpp)
 
 enable_testing()
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/test_*.cpp)
 foreach(source ${TEST_SOURCES})
   get_filename_component(name ${source} NAME_WE)
   add_executable(${name} ${source})
-  target_link_libraries(${name} core)
+  target_link_libraries(${name} rules)
   add_test(NAME ${name} COMMAND ${name})
 endforeach()
 
-# robot: 로봇에서만 빌드한다.
+# 여기부터는 로봇에서만 빌드한다.
 find_path(BOOSTER_INCLUDE booster/robot/b1/b1_loco_client.hpp)
 find_library(BOOSTER_LIBRARY booster_robotics_sdk)
 if(BOOSTER_INCLUDE AND BOOSTER_LIBRARY)
   find_package(Threads REQUIRED)
-  add_library(robot STATIC robot/common.cpp robot/outputs.cpp)
-  target_include_directories(robot SYSTEM PUBLIC ${BOOSTER_INCLUDE})
-  target_link_libraries(robot PUBLIC core ${BOOSTER_LIBRARY} Threads::Threads ${CMAKE_DL_LIBS} rt)
+
+  # robot_io: 로봇 입출력. Booster SDK는 이 안에서만 쓴다.
+  add_library(robot_io STATIC
+    robot/connect.cpp robot/mode.cpp robot/buttons.cpp robot/joint_io.cpp robot/led.cpp robot/sound.cpp)
+  target_include_directories(robot_io SYSTEM PRIVATE ${BOOSTER_INCLUDE})
+  target_link_libraries(robot_io PUBLIC rules ${BOOSTER_LIBRARY} Threads::Threads ${CMAKE_DL_LIBS} rt)
+
+  # 프로그램 세 개. 시작 파일은 apps/에 있다.
+  add_executable(motion_guard apps/guard_main.cpp guard/guard.cpp guard/runner_process.cpp common/cpu.cpp)
+  add_executable(motion_runner apps/runner_main.cpp motion/runner.cpp motion/indicator.cpp common/cpu.cpp)
+  add_executable(motion_check apps/check_main.cpp common/cpu.cpp)
   foreach(program guard runner check)
-    add_executable(motion_${program} robot/${program}_main.cpp)
-    target_link_libraries(motion_${program} robot)
+    target_link_libraries(motion_${program} robot_io)
   endforeach()
 else()
-  message(STATUS "Booster SDK가 없어 core와 시험만 빌드합니다.")
+  message(STATUS "Booster SDK가 없어 규칙과 시험만 빌드합니다.")
 endif()

@@ -1,6 +1,10 @@
-#include "core/config.h"
+#include "common/config.h"
 
+#include <cstdlib>
+#include <fstream>
 #include <sstream>
+
+#include "common/log.h"
 
 namespace {
 
@@ -48,4 +52,15 @@ std::optional<Config> parseConfig(std::istream& in, std::string* error) {
     }
   }
   return config;
+}
+
+Config loadConfig() {
+  std::ifstream file("config/motion.cfg");
+  std::string error = "config/motion.cfg를 열 수 없습니다. motion_system 폴더에서 실행하세요.";
+  if (file) {
+    if (auto config = parseConfig(file, &error)) return *config;
+    error = "config/motion.cfg의 " + error;
+  }
+  logLine("%s", error.c_str());
+  std::exit(1);
 }

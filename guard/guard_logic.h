@@ -1,5 +1,5 @@
 #pragma once
-#include "core/types.h"
+#include "common/types.h"
 
 // F1과 실제 로봇 모드를 보고, DAMP나 CUSTOM 중 무엇을 요청할지 정한다.
 //   F1을 누르는 순간    → DAMP가 될 때까지 계속 요청 (비상)

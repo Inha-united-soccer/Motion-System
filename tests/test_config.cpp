@@ -1,5 +1,5 @@
 #include <sstream>
-#include "core/config.h"
+#include "common/config.h"
 #include "check.h"
 static std::optional<Config> parse(const char* text, std::string* e) { std::istringstream s(text); return parseConfig(s, e); }
 int main() {

@@ -1,5 +1,5 @@
 #pragma once
-#include "core/types.h"
+#include "common/types.h"
 
 enum class MotionState { kEmergency, kLimp, kPrepare, kPolicy };  // 비상, 힘 없음, 준비 자세, 정책 실행
 

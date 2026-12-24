@@ -1,4 +1,4 @@
-// 로봇의 버튼, 관절, LED를 하나씩 확인한다. 관절 명령과 모드 변경은 보내지 않는다.
+// motion_check: 로봇의 버튼, 관절, LED를 하나씩 확인한다. 관절 명령과 모드 변경은 보내지 않는다.
 #include <unistd.h>
 
 #include <algorithm>
@@ -8,10 +8,15 @@
 #include <mutex>
 #include <string>
 
-#include <booster/robot/device/light/light_control_client.hpp>
-
-#include "core/prepare.h"
-#include "robot/common.h"
+#include "common/config.h"
+#include "common/cpu.h"
+#include "common/log.h"
+#include "robot/buttons.h"
+#include "robot/connect.h"
+#include "robot/joint_io.h"
+#include "robot/joints.h"
+#include "robot/led.h"
+#include "robot/mode.h"
 
 namespace {
 
@@ -22,76 +27,74 @@ int checkButtons(const std::string& topic) {
   static const char* const kEvents[] = {"PRESS_DOWN",   "PRESS_UP",         "SINGLE_CLICK",    "DOUBLE_CLICK",
                                         "TRIPLE_CLICK", "LONG_PRESS_START", "LONG_PRESS_HOLD", "LONG_PRESS_END"};
   double last = now();
-  ChannelSubscriber<ButtonEventMsg> subscriber(topic, [&](const void* data) {
-    const auto& m = *static_cast<const ButtonEventMsg*>(data);
-    const int button = m.button(), event = static_cast<int>(m.event());
+  ButtonListener listener(topic, [&last](int button, int event) {
     const double t = now();
     logLine("버튼 %d(%s)  이벤트 %d(%s)  앞 이벤트에서 %.2f초", button, button >= 0 && button < 3 ? kButtons[button] : "?",
             event, event >= 0 && event < 8 ? kEvents[event] : "?", t - last);
     last = t;
   });
-  subscriber.InitChannel();
   logLine("%s 신호를 기다립니다. 버튼을 눌러 보세요. 끝내기: Ctrl+C", topic.c_str());
   for (;;) pause();
 }
 
 int checkJoints() {
   std::mutex mutex;
-  LowState latest;
-  int count = 0;
+  JointState latest;
+  int count = 0, bad = 0;
   double last = 0, longest = 0;
-  ChannelSubscriber<LowState> subscriber(booster::robot::b1::kTopicLowState, [&](const void* data) {
+  JointStateListener listener([&](const JointState* state) {
     std::lock_guard<std::mutex> lock(mutex);
-    latest = *static_cast<const LowState*>(data);
+    if (!state) {
+      ++bad;
+      return;
+    }
+    latest = *state;
     const double t = now();
     if (last > 0) longest = std::max(longest, t - last);
     last = t;
     ++count;
   });
-  subscriber.InitChannel();
-  B1LocoClient client;
-  client.Init();
+  ModeClient mode_client;
 
   double start = now();
   for (;;) {
     usleep(500000);
-    const auto mode = readMode(client);
+    const auto mode = mode_client.read();
     std::unique_lock<std::mutex> lock(mutex);
-    LowState state = latest;
+    const JointState state = latest;
     const double hz = count / (now() - start), gap = longest;
-    const int received = count;
-    count = 0;
+    const int received = count, rejected = bad;
+    count = bad = 0;
     longest = 0;
     start = now();
     lock.unlock();
 
     std::printf("\n모드 %s", modeName(mode.value_or(RobotMode::kUnknown)));
+    if (rejected > 0) std::printf("  주의: 잘못된 관절 상태 %d개 (관절이 22개가 아니거나 숫자가 아닌 값)", rejected);
     if (received == 0) {
       std::printf("  관절 상태가 들어오지 않습니다.\n");
       std::fflush(stdout);
       continue;
     }
-    const auto& imu = state.imu_state();
-    const auto& motors = state.motor_state_serial();
-    std::printf("  수신 %.0f Hz, 가장 긴 간격 %.1f ms\n기울기 좌우 %.1f° 앞뒤 %.1f°  각속도 %.1f %.1f %.1f °/s\n관절 %zu개\n",
-                hz, gap * 1000, imu.rpy()[0] * kToDeg, imu.rpy()[1] * kToDeg, imu.gyro()[0] * kToDeg,
-                imu.gyro()[1] * kToDeg, imu.gyro()[2] * kToDeg, motors.size());
-    for (std::size_t i = 0; i < std::min(motors.size(), kJointCount); ++i) {
+    std::printf("  수신 %.0f Hz, 가장 긴 간격 %.1f ms\n기울기 좌우 %.1f° 앞뒤 %.1f°  각속도 %.1f %.1f %.1f °/s\n", hz,
+                gap * 1000, state.roll * kToDeg, state.pitch * kToDeg, state.gyro[0] * kToDeg, state.gyro[1] * kToDeg,
+                state.gyro[2] * kToDeg);
+    for (std::size_t i = 0; i < kJointCount; ++i) {
       const auto& joint = kJoints[i];
-      std::printf("  %2zu %-21s %7.1f°   (범위 %.0f ~ %.0f°)\n", i, joint.name, motors[i].q() * kToDeg,
-                  joint.min * kToDeg, joint.max * kToDeg);
+      std::printf("  %2zu %-21s %7.1f°   (범위 %.0f ~ %.0f°)\n", i, joint.name, state.q[i] * kToDeg, joint.min * kToDeg,
+                  joint.max * kToDeg);
     }
     std::fflush(stdout);
   }
 }
 
 int checkLed(int r, int g, int b) {
-  booster::robot::light::LightControlClient light;
-  light.Init();
+  Led led;
   sleep(1);  // 통신이 연결될 시간
-  logLine("LED %d %d %d를 3초 켭니다. 응답 %d", r, g, b, light.SetLEDLightColor(r, g, b));
+  const Rgb color{static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b)};
+  logLine("LED %d %d %d를 3초 켭니다. 응답 %d", r, g, b, led.setColor(color));
   sleep(3);
-  logLine("펌웨어 색으로 돌려줍니다. 응답 %d", light.StopLEDLightControl());
+  logLine("펌웨어 색으로 돌려줍니다. 응답 %d", led.release());
   sleep(1);
   return 0;
 }
@@ -122,7 +125,7 @@ int main(int argc, char** argv) {
 
   const Config config = loadConfig();
   useCores(kOtherCores);
-  ChannelFactory::Instance()->Init(0, config.network);
+  connectRobot(config.network);
   if (buttons) return checkButtons(argc == 4 ? argv[3] : config.button_topic);
   if (led) return checkLed(color[0], color[1], color[2]);
   return checkJoints();

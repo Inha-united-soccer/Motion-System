@@ -1,12 +1,9 @@
 #pragma once
-#include <cstdint>
 #include <istream>
 #include <optional>
 #include <string>
 
-struct Rgb {
-  uint8_t r, g, b;
-};
+#include "common/types.h"
 
 // config/motion.cfg의 값. 파일에 없는 항목은 아래 기본값을 쓴다.
 struct Config {
@@ -18,3 +15,6 @@ struct Config {
 
 // "이름 값"을 한 줄씩 읽는다. # 뒤는 설명이다. 잘못된 줄이 있으면 error에 이유를 쓰고 nullopt.
 std::optional<Config> parseConfig(std::istream& in, std::string* error);
+
+// 지금 폴더의 config/motion.cfg를 읽는다. 잘못됐으면 이유를 출력하고 프로그램을 끝낸다.
+Config loadConfig();

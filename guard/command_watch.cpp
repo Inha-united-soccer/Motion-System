@@ -1,4 +1,4 @@
-#include "core/command_watch.h"
+#include "guard/command_watch.h"
 
 void CommandWatch::onCommand(bool limp, double now) { (limp ? last_limp_ : last_stiff_) = now; }
 

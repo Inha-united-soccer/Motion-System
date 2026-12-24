@@ -1,4 +1,4 @@
-#include "core/prepare.h"
+#include "robot/joints.h"
 
 // 이름과 범위: booster_deploy/tasks/walk_kick_all.py의 K1_22DOF_JOINT_POS_LIMITS
 // limp_kd: B-Human Config/Robots/Default/K1/motorParameters.cfg의 dDamping
@@ -26,10 +26,3 @@ const std::array<JointInfo, kJointCount> kJoints{{
     {"Right_Ankle_Pitch", -0.87f, 0.345f, 1.0f},
     {"Right_Ankle_Roll", -0.345f, 0.345f, 1.0f},
 }};
-
-JointCommand limpCommand(const JointArray& measured) {
-  JointCommand command;
-  command.q = measured;
-  for (std::size_t i = 0; i < kJointCount; ++i) command.kd[i] = kJoints[i].limp_kd;
-  return command;
-}

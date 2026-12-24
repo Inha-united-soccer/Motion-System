@@ -1,5 +1,6 @@
 #include <cstring>
-#include "core/prepare.h"
+#include "motion/limp.h"
+#include "robot/joints.h"
 #include "check.h"
 int main() {
   CHECK(kJoints[13].name && !std::strcmp(kJoints[13].name, "Left_Knee_Pitch") && kJoints[13].min == 0.f);  // SDK 순서

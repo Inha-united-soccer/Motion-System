@@ -1,4 +1,4 @@
-#include "core/guard_logic.h"
+#include "guard/guard_logic.h"
 
 namespace {
 constexpr double kEnterTimeout = 3.0;  // 이 시간 안에 CUSTOM이 안 되면 포기하고 DAMP로 돌아간다

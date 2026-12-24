@@ -1,5 +1,5 @@
 #include <cmath>
-#include "core/motion_state.h"
+#include "motion/motion_state.h"
 #include "check.h"
 using E = ButtonEvent; using B = Button; using St = MotionState;
 static const float D = float(M_PI) / 180.f;
