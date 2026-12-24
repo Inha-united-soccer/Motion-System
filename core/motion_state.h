@@ -21,5 +21,5 @@ class MotionStateMachine {
 
  private:
   MotionState state_ = MotionState::kEmergency;
-  bool wait_mode_change_ = false;  // F1을 눌렀는데 로봇이 아직 CUSTOM에 있음
+  bool wait_mode_change_ = true;  // CUSTOM이 아닌 모드를 한 번 볼 때까지 비상에 머문다 (처음 켰을 때, F1을 눌렀을 때)
 };
