@@ -1,0 +1,16 @@
+#include <cmath>
+#include "core/motion_state.h"
+#include "check.h"
+using E = ButtonEvent; using B = Button; using St = MotionState;
+static const float D = float(M_PI) / 180.f;
+static Sensors ok() { Sensors s; s.mode = RobotMode::kCustom; s.low_state_ok = true; return s; }
+static Sensors damping() { Sensors s = ok(); s.mode = RobotMode::kDamping; return s; }
+static MotionStateMachine make() { return {2.0, 15 * D, 15 * D}; }
+int main() {
+  { auto m = make(); CHECK(m.update(damping(), 0) == St::kEmergency); CHECK(m.update(ok(), 1) == St::kLimp); }
+  { auto m = make(); m.update(ok(), 0); m.onButton(B::kF1, E::kPressDown, 1);
+    CHECK(m.update(ok(), 1.01) == St::kEmergency);                                // 모드가 아직 CUSTOM이어도 바로 비상
+    m.update(damping(), 1.1); CHECK(m.update(ok(), 5) == St::kLimp); }
+  { auto m = make(); m.update(ok(), 0); Sensors s = ok(); s.low_state_ok = false;
+    CHECK(m.update(s, 1) == St::kEmergency); CHECK(m.update(ok(), 1.1) == St::kLimp); }
+}
