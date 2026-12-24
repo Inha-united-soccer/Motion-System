@@ -15,4 +15,6 @@ int main() {
     m.update(damping(), 1.1); CHECK(m.update(ok(), 5) == St::kLimp); }
   { auto m = make(); m.update(ok(), 0); Sensors s = ok(); s.low_state_ok = false;
     CHECK(m.update(s, 1) == St::kEmergency); CHECK(m.update(ok(), 1.1) == St::kLimp); }
+  { auto m = make(); m.update(ok(), 0); m.onButton(B::kF1, E::kPressDown, 1); Sensors s = ok(); s.mode = RobotMode::kUnknown;
+    m.update(s, 2); CHECK(m.update(ok(), 3) == St::kEmergency); }                  // 모드를 못 읽은 것은 DAMP를 본 것이 아니다
 }

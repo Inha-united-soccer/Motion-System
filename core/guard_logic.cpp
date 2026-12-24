@@ -20,8 +20,10 @@ void GuardLogic::onF1(ButtonEvent event, double now) {
 }
 
 void GuardLogic::onMode(RobotMode mode, double now) {
-  // 이 프로그램이 죽었다가 다시 켜졌는데 로봇이 CUSTOM에 남아 있으면 DAMP로 바꾼다.
-  if (mode_ == RobotMode::kUnknown && mode == RobotMode::kCustom) damping_pending_ = true;
+  // 비상인데 로봇이 CUSTOM이면 DAMP로 바꾼다. CUSTOM으로 바뀌는 도중에 F1을 눌러 늦게 CUSTOM이 된 경우,
+  // 이 프로그램이 죽었다가 다시 켜진 경우, 다른 프로그램이 CUSTOM으로 바꾼 경우이다.
+  const bool emergency = state_ == State::kEmergency || state_ == State::kEmergencyPressed;
+  if (emergency && mode == RobotMode::kCustom) damping_pending_ = true;
   if (mode != RobotMode::kUnknown) mode_ = mode;
   if (mode == RobotMode::kDamping) damping_pending_ = false;
 

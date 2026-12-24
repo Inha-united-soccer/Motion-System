@@ -11,7 +11,8 @@ void MotionStateMachine::onButton(Button button, ButtonEvent event, double) {
 }
 
 MotionState MotionStateMachine::update(const Sensors& sensors, double) {
-  if (sensors.mode != RobotMode::kCustom) wait_mode_change_ = false;
+  // 모드를 못 읽은 것(kUnknown)은 CUSTOM에서 나간 것으로 치지 않는다.
+  if (sensors.mode != RobotMode::kCustom && sensors.mode != RobotMode::kUnknown) wait_mode_change_ = false;
   if (sensors.mode != RobotMode::kCustom || !sensors.low_state_ok) {
     state_ = MotionState::kEmergency;
   } else if (state_ == MotionState::kEmergency && !wait_mode_change_) {

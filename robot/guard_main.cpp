@@ -15,12 +15,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <booster/robot/device/light/light_control_client.hpp>
 
+#include "core/command_watch.h"
 #include "core/guard_logic.h"
 #include "robot/common.h"
 
@@ -79,7 +81,8 @@ class Guard {
     const auto& motors = message.motor_cmd();
     const bool limp = motors.size() == kJointCount &&
                       std::all_of(motors.begin(), motors.end(), [](const auto& motor) { return motor.kp() == 0.f; });
-    last_limp_command_ = limp ? now() : 0.0;
+    std::lock_guard<std::mutex> lock(mutex_);
+    watch_.onCommand(limp, now());
   }
 
   void handleButtons() {
@@ -96,10 +99,9 @@ class Guard {
   void checkMode() {
     const auto mode = readMode(client_);
     logic_.onMode(mode.value_or(RobotMode::kUnknown), now());
-    if (mode.value_or(RobotMode::kUnknown) != mode_) {
-      mode_ = mode.value_or(RobotMode::kUnknown);
-      logLine("로봇 모드: %s", modeName(mode_));
-    }
+    if (mode) last_mode_ = *mode;
+    if (mode != shown_mode_) logLine("로봇 모드: %s", modeName(mode.value_or(RobotMode::kUnknown)));
+    shown_mode_ = mode;
     showState();
   }
 
@@ -109,20 +111,30 @@ class Guard {
       wanted_ = wanted;
       next_request_ = 0;
       last_answer_ = -1;
+      shown_verdict_ = CommandWatch::Verdict::kSafe;
       if (wanted == RobotMode::kCustom) setEntryPolicy(1);
     }
     if (wanted == RobotMode::kUnknown || now() < next_request_) return;
 
-    // 힘 없는 명령(kp=0)이 나오고 있을 때만 CUSTOM에 들어간다. 그러지 않으면 펌웨어가 자기 준비 자세로 움직인다.
-    if (wanted == RobotMode::kCustom && now() - last_limp_command_ > 0.1) {
-      if (last_answer_ != -2) logLine("모션 프로그램이 아직 힘 없는 명령을 보내지 않아 CUSTOM에 들어가지 않습니다.");
-      last_answer_ = -2;
-      return;
-    }
+    if (wanted == RobotMode::kCustom && !commandsAreSafe()) return;
     const int answer = client_.ChangeMode(static_cast<booster::robot::RobotMode>(wanted));
     if (answer != last_answer_) logLine("%s 요청: 응답 %d", modeName(wanted), answer);
     last_answer_ = answer;
     next_request_ = now() + (answer == 0 ? 0.5 : 0.05);  // 받아들여졌으면 바뀔 시간을 준다
+  }
+
+  // CUSTOM에 들어가는 순간 관절이 움직이지 않을 때만 true.
+  bool commandsAreSafe() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    const auto verdict = watch_.check(now());
+    lock.unlock();
+    if (verdict != shown_verdict_ && verdict == CommandWatch::Verdict::kStiffCommand) {
+      logLine("다른 프로그램이 관절을 움직이는 명령을 보내고 있어 CUSTOM에 들어가지 않습니다. 그 프로그램을 끄세요.");
+    } else if (verdict != shown_verdict_ && verdict == CommandWatch::Verdict::kNoLimpCommand) {
+      logLine("모션 프로그램이 아직 힘 없는 명령을 보내지 않아 CUSTOM에 들어가지 않습니다.");
+    }
+    shown_verdict_ = verdict;
+    return verdict == CommandWatch::Verdict::kSafe;
   }
 
   // CUSTOM에 들어갈 때 펌웨어가 할 일. 0: 펌웨어 준비 자세로 이동(기본값), 1: 힘 0.
@@ -147,7 +159,8 @@ class Guard {
 
   void shutdown() {
     // 우리가 바꾼 것이 아니면 모드를 건드리지 않는다. 걷고 있는 로봇이 쓰러질 수 있다.
-    const bool ours = readMode(client_).value_or(mode_) == RobotMode::kCustom ||
+    // 지금 모드를 못 읽으면 마지막으로 읽은 모드로 판단한다.
+    const bool ours = readMode(client_).value_or(last_mode_) == RobotMode::kCustom ||
                       logic_.state() == GuardLogic::State::kEntering || logic_.request() == RobotMode::kDamping;
     if (ours && changeToDamping(client_)) logLine("DAMP로 바꿨습니다.");
 
@@ -165,7 +178,9 @@ class Guard {
   pid_t runner_;  // 끝났으면 -1
   GuardLogic logic_;
   const char* shown_ = stateName(GuardLogic::State::kEmergency);
-  RobotMode mode_ = RobotMode::kUnknown, wanted_ = RobotMode::kUnknown;
+  RobotMode last_mode_ = RobotMode::kUnknown, wanted_ = RobotMode::kUnknown;
+  std::optional<RobotMode> shown_mode_;
+  CommandWatch::Verdict shown_verdict_ = CommandWatch::Verdict::kSafe;
   double next_request_ = 0;
   int last_answer_ = -1;
   bool policy_changed_ = false;
@@ -173,7 +188,7 @@ class Guard {
   std::mutex mutex_;
   std::condition_variable wake_;
   std::vector<std::pair<ButtonEvent, double>> events_;
-  std::atomic<double> last_limp_command_{0.0};
+  CommandWatch watch_;
 
   B1LocoClient client_;
   booster::robot::light::LightControlClient light_;
@@ -211,6 +226,8 @@ int main(int, char** argv) {
   }
   const Config config = loadConfig();
   std::signal(SIGPIPE, SIG_IGN);  // ssh가 끊겨 출력이 실패해도 DAMP로 바꾸기 전에 죽지 않는다
+  // Ctrl+Z로 멈춰 있으면 F1도 듣지 못한다. 자식도 이 설정을 물려받는다.
+  for (int signal : {SIGTSTP, SIGTTIN, SIGTTOU}) std::signal(signal, SIG_IGN);
 
   // SDK가 스레드를 만들기 전에 fork한다.
   const std::string self = argv[0];

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <exception>
 #include <fstream>
 
 double now() {
@@ -53,7 +54,12 @@ void useCores(const std::vector<int>& cores) {
 
 std::optional<RobotMode> readMode(B1LocoClient& client) {
   booster::robot::b1::GetModeResponse response;
-  if (client.GetMode(response) != 0) return std::nullopt;
+  try {
+    if (client.GetMode(response) != 0) return std::nullopt;
+  } catch (const std::exception& error) {  // 응답 내용이 깨져 있으면 SDK가 예외를 던진다
+    logLine("주의: 로봇 모드 응답이 잘못됐습니다 (%s)", error.what());
+    return std::nullopt;
+  }
   return static_cast<RobotMode>(response.mode_);
 }
 

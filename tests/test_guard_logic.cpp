@@ -25,4 +25,9 @@ int main() {
     g.onMode(M::kDamping, 5.5); CHECK(g.state() == S::kEmergency && g.request() == M::kDamping); }  // 3초 안에 안 되면 포기
   { auto g = running(); g.onF1(E::kPressDown, 5); g.onMode(M::kDamping, 5.1);     // "뗐다"는 신호를 놓친 경우
     g.onF1(E::kPressDown, 8); g.onF1(E::kLongPressStart, 9); CHECK(g.request() == M::kCustom); }
+  { GuardLogic g; g.onMode(M::kDamping, 0); g.onF1(E::kPressDown, 1); g.onF1(E::kLongPressStart, 2);  // 들어가는 도중에 비상
+    g.onF1(E::kPressUp, 2.1); g.onF1(E::kPressDown, 2.2); g.onMode(M::kDamping, 2.3);
+    g.onMode(M::kCustom, 2.4); CHECK(g.request() == M::kDamping); }               // 늦게 CUSTOM이 되어도 DAMP로 되돌린다
+  { GuardLogic g; g.onMode(M::kDamping, 0); g.onF1(E::kPressDown, 1); g.onF1(E::kLongPressStart, 2);
+    g.onMode(M::kDamping, 5.5); g.onMode(M::kDamping, 5.6); g.onMode(M::kCustom, 5.7); CHECK(g.request() == M::kDamping); }
 }
