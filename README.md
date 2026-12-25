@@ -57,3 +57,7 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on
 ```bash
 ./scripts/run.sh
 ```
+
+## 로봇에서 확인
+
+1단계를 로봇에서 확인하는 순서는 [docs/check-stage1.md](docs/check-stage1.md)에 있다.
