@@ -4,6 +4,15 @@ namespace {
 constexpr double kEnterTimeout = 3.0;  // 이 시간 안에 CUSTOM이 안 되면 포기하고 DAMP로 돌아간다
 }
 
+/*
+                 F1 길게                  CUSTOM 확인
+  kEmergency ──────────────→ kEntering ──────────────→ kRunning
+      ↑  ↑                       │                        │
+      │  └───── 3초 초과 ───────-─┘                        │
+      │ F1 뗌                                             │
+  kEmergencyPressed ←──── F1 누름 (어디서든) ─────────────---┘
+*/
+
 void GuardLogic::onF1(ButtonEvent event, double now) {
   // DAMP가 이미 확인됐는데 또 눌렸다면, 그 사이의 "뗐다"는 신호를 놓친 것이다.
   const bool released = event == ButtonEvent::kPressUp || (event == ButtonEvent::kPressDown && !damping_pending_);

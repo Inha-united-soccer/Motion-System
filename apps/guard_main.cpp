@@ -27,7 +27,9 @@ int main(int, char** argv) {
     logLine("이미 실행 중입니다. (%s)", std::strerror(errno));
     return 1;
   }
+  // motion.cfg 파일 읽기
   const Config config = loadConfig();
+
   std::signal(SIGPIPE, SIG_IGN);  // ssh가 끊겨 출력이 실패해도 DAMP로 바꾸기 전에 죽지 않는다
   // Ctrl+Z로 멈춰 있으면 F1도 듣지 못한다. 자식도 이 설정을 물려받는다.
   for (int signal : {SIGTSTP, SIGTTIN, SIGTTOU}) std::signal(signal, SIG_IGN);
@@ -41,8 +43,9 @@ int main(int, char** argv) {
   }
   for (int signal : {SIGINT, SIGTERM, SIGHUP}) std::signal(signal, [](int) { g_stop = true; });
 
-  useCores(kOtherCores);
+  useCores(kOtherCores); // 감시 프로그램 0~3번 코어 / 모션 프로그램 4~5번 코어
   connectRobot(config.network);
+  
   Guard guard(config, &runner);
   runner.release();
   _exit(guard.run(g_stop));  // SDK 정리 과정에서 멈추지 않도록 바로 끝낸다
