@@ -11,8 +11,9 @@ for arg in "$@"; do
     *) host="$arg" ;;
   esac
 done
-if [ -z "$host" ]; then
+if [ -z "$host" ] || [[ "$host" == *[:/]* ]]; then
   echo "사용법: $0 booster@<로봇 IP> [--config]"
+  echo "로봇 주소만 적습니다. 넣을 폴더는 이 스크립트가 정합니다 (~/Workspace/motion_system)."
   exit 1
 fi
 
