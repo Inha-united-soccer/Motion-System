@@ -9,7 +9,8 @@
 struct Config {
   std::string button_topic = "rt/button_event", network = "127.0.0.1";
   double hold_s = 2.0, prepare_time_s = 2.0;
-  float upright_deg = 15, upright_gyro_dps = 15, gain_scale = 1.0;
+  float upright_deg = 15, upright_gyro_dps = 15;
+  float gain_scale = 0.3f;  // 준비 자세의 힘. 설정에 없으면 약하게 시작한다
   Rgb led_limp{255, 180, 0}, led_prepare{255, 0, 255}, led_policy{0, 255, 0};
 };
 

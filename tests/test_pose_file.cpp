@@ -40,6 +40,8 @@ int main() {
   write(dir / "motion.cfg", "gain_scale 3\n");  // 설정이 잘못됨
   CHECK(!loadPrepareSettings(dir.string(), &e) && e.find("motion.cfg") != std::string::npos);
   write(dir / "motion.cfg", "");
+  s = loadPrepareSettings(dir.string(), &e);
+  CHECK(s && s->gain_scale == 0.3f);  // 설정에 힘을 안 적었으면 약한 힘으로
   write(dir / "prepare_pose.txt", file(" 300 80 4"));  // 자세가 잘못됨
   CHECK(!loadPrepareSettings(dir.string(), &e) && e.find("prepare_pose.txt") != std::string::npos);
   std::filesystem::remove_all(dir);

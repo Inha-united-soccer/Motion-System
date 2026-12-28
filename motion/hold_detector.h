@@ -2,8 +2,11 @@
 #include "common/types.h"
 
 // 버튼 하나를 정해진 시간만큼 누르고 있는지 본다.
-// 누른 지 hold_s가 지났고, 펌웨어의 "길게 누름" 신호(LONG_PRESS_START)도 받았을 때만 눌린 것으로 본다.
-// 그래서 톡 눌렀는데 "뗐다"는 신호가 사라져도 눌린 것으로 보지 않는다.
+//
+// 펌웨어는 버튼을 길게 누르면 "길게 시작" 신호를, 그 뒤로 누르고 있는 동안 0.5초쯤마다 "누르는 중" 신호를 보낸다.
+// 누른 지 hold_s가 지난 뒤에 이 신호가 와야 눌린 것으로 본다. "지금도 누르고 있다"는 증거가 있어야 한다는 뜻이다.
+// 그래서 "뗐다"는 신호가 사라져도, 실제로 손을 뗐다면 눌린 것으로 보지 않는다.
+// 신호가 0.5초쯤마다 오기 때문에 hold_s가 2초이면 실제로는 2~2.5초에 눌린 것이 된다.
 class HoldDetector {
  public:
   explicit HoldDetector(double hold_s) : hold_s_(hold_s) {}
@@ -15,6 +18,7 @@ class HoldDetector {
  private:
   double hold_s_;
   double pressed_at_ = 0;
-  bool down_ = false;  // 누르는 신호를 받았고 아직 떼지 않음
-  bool long_ = false;  // 그 뒤 "길게 누름" 신호도 받음
+  double confirmed_at_ = 0;  // hold_s가 지난 뒤 "누르고 있다"는 신호를 마지막으로 받은 시각
+  bool down_ = false;        // 누르는 신호를 받았고 아직 떼지 않음
+  bool confirmed_ = false;
 };
