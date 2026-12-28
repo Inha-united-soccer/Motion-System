@@ -29,7 +29,7 @@ case "${1:-}" in
 esac
 
 if pgrep -x motion_guard >/dev/null || pgrep -x motion_runner >/dev/null; then
-  echo "우리 프로그램이 켜져 있습니다. 먼저 끄세요 (run.sh를 켠 터미널에서 Ctrl+C)."
+  echo "우리 프로그램이 켜져 있습니다. 먼저 끄세요 (./scripts/run.sh --stop). 로봇은 DAMP가 됩니다."
   exit 1
 fi
 

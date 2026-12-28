@@ -78,11 +78,16 @@ cd ~/Workspace && git clone https://github.com/Inha-united-soccer/Motion-System.
 cd ~/Workspace/Motion-System && git pull && ./scripts/install.sh
 ```
 
-켠다. 끝내기는 Ctrl+C이다.
+켠다.
 
 ```bash
 ./scripts/run.sh
 ```
+
+- **한 번 켜면 터미널을 닫거나 ssh가 끊겨도 계속 돈다.** 랜선을 뽑고 시험해도 된다. 부팅할 때 자동으로 켜지지는 않는다(아직 없음).
+- 끄기: 그 화면에서 Ctrl+C, 또는 다른 터미널에서 `./scripts/run.sh --stop`. 로봇은 DAMP가 된다.
+- 다시 접속해서 로그만 보기: `./scripts/run.sh --log` (Ctrl+C를 눌러도 프로그램은 계속 돈다)
+- 프로그램이 도는 동안 로봇을 멈추는 방법은 로봇의 F1과 조이스틱 LT+BACK이다. ssh가 없어도 된다.
 
 Mac에는 Booster SDK가 없어서 규칙과 시험만 빌드된다.
 

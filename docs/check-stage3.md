@@ -127,7 +127,9 @@ find / -name 'libonnxruntime.so*' 2>/dev/null; find / -name onnxruntime_cxx_api.
 **멈추는 방법** (어느 것이든 힘이 빠진다)
 
 1. 로봇의 F1을 누른다.
-2. `run.sh`를 켠 터미널에서 Ctrl+C를 누른다.
+2. `run.sh`를 켠 터미널에서 Ctrl+C를 누른다. 그 터미널이 없으면 `./scripts/run.sh --stop`.
+
+터미널을 닫거나 ssh가 끊겨도(랜선을 뽑아도) 프로그램은 계속 돈다. 그때 로봇을 멈추는 방법은 F1과 LT+BACK뿐이다.
 3. 리모컨의 LT+BACK을 누른다.
 
 ### 1. 새 코드 받기
