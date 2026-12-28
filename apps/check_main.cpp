@@ -1,4 +1,4 @@
-// motion_check: 로봇의 버튼, 관절, LED를 하나씩 확인한다. 관절 명령과 모드 변경은 보내지 않는다.
+// motion_check: 로봇의 버튼, 관절, LED, 조이스틱, 토픽을 하나씩 확인한다. 관절 명령과 모드 변경은 보내지 않는다.
 #include <unistd.h>
 
 #include <algorithm>
@@ -15,8 +15,10 @@
 #include "robot/connect.h"
 #include "robot/joint_io.h"
 #include "robot/joints.h"
+#include "robot/joystick.h"
 #include "robot/led.h"
 #include "robot/mode.h"
+#include "robot/topics.h"
 
 namespace {
 
@@ -99,11 +101,96 @@ int checkLed(int r, int g, int b) {
   return 0;
 }
 
+// 조이스틱 신호가 올 때마다 한 줄씩 보여 준다. 스틱을 움직이면 신호가 아주 자주 오므로, 값만 바뀐 것은 0.05초에 한 줄만 보여 준다.
+int checkJoystick(const std::string& topic) {
+  std::mutex mutex;
+  int count = 0;
+  double last = 0, printed = 0;
+  Joystick shown;
+  bool first = true;
+  JoystickListener listener(topic, [&](const Joystick& j) {
+    std::lock_guard<std::mutex> lock(mutex);
+    const double t = now();
+    ++count;
+    const bool changed = first || j.connected != shown.connected || j.lb != shown.lb || j.rb != shown.rb ||
+                         j.lt != shown.lt || j.rt != shown.rt;
+    if (changed || t - printed >= 0.05) {
+      if (j.connected) {
+        logLine("연결 1  왼쪽 스틱 앞 %+.2f 왼 %+.2f  오른쪽 스틱 앞 %+.2f 왼 %+.2f  LB %d RB %d LT %d RT %d  앞 신호에서 %.2f초",
+                j.move_forward, j.move_left, j.aim_forward, j.aim_left, j.lb, j.rb, j.lt, j.rt, first ? 0.0 : t - last);
+      } else {
+        logLine("조이스틱이 빠졌습니다");
+      }
+      printed = t;
+      shown = j;
+      first = false;
+    }
+    last = t;
+  });
+  logLine("%s 신호를 기다립니다. 조이스틱을 켜고 스틱과 버튼을 움직여 보세요. 끝내기: Ctrl+C", topic.c_str());
+  for (;;) {
+    sleep(1);
+    std::lock_guard<std::mutex> lock(mutex);
+    if (count > 0) logLine("(지난 1초 동안 신호 %d개)", count);
+    count = 0;
+  }
+}
+
+// 토픽 네 개가 들어오는지 1초마다 보여 준다.
+int checkTopics(const TopicNames& names) {
+  struct Seen {
+    int count = 0;
+    float a = 0, b = 0, c = 0;
+  };
+  std::mutex mutex;
+  Seen ball, goal, kick, head;
+  const auto store = [&mutex](Seen* seen) {
+    return [&mutex, seen](float a, float b, float c) {
+      std::lock_guard<std::mutex> lock(mutex);
+      ++seen->count;
+      seen->a = a;
+      seen->b = b;
+      seen->c = c;
+    };
+  };
+  TopicListener::Handlers handlers;
+  handlers.ball = store(&ball);
+  handlers.goal = store(&goal);
+  handlers.kick = store(&kick);
+  handlers.head = store(&head);
+  TopicListener listener(names, handlers);
+  logLine("토픽을 기다립니다. 끝내기: Ctrl+C");
+
+  const auto show = [](const char* label, const std::string& topic, const Seen& seen, const char* format) {
+    std::printf("%s %-24s ", label, topic.c_str());
+    if (seen.count == 0) {
+      std::printf("(안 옴)\n");
+    } else {
+      std::printf("%3d Hz  ", seen.count);
+      std::printf(format, seen.a, seen.b, seen.c);
+      std::printf("\n");
+    }
+  };
+  for (;;) {
+    sleep(1);
+    std::lock_guard<std::mutex> lock(mutex);
+    std::printf("\n");
+    show("공  ", names.ball, ball, "x %.2f y %.2f conf %.2f");
+    show("목표", names.goal, goal, "x %.2f y %.2f theta %.2f");
+    show("킥  ", names.kick, kick, "킥 %.0f (y %.0f) 방향 %.2f");
+    show("머리", names.head, head, "(x %.0f) pitch %.2f yaw %.2f");
+    std::fflush(stdout);
+    ball.count = goal.count = kick.count = head.count = 0;
+  }
+}
+
 int usage() {
   std::puts("사용법 (motion_system 폴더에서):\n"
             "  ./build/motion_check buttons [--topic 신호이름]\n"
             "  ./build/motion_check joints\n"
-            "  ./build/motion_check led 빨강 초록 파랑   (0~255)");
+            "  ./build/motion_check led 빨강 초록 파랑   (0~255)\n"
+            "  ./build/motion_check joystick             조이스틱 신호 (이름은 config/topics.cfg)\n"
+            "  ./build/motion_check topics               공, 목표, 킥, 머리 토픽이 들어오는지");
   return 1;
 }
 
@@ -113,7 +200,8 @@ int main(int argc, char** argv) {
   const std::string command = argc > 1 ? argv[1] : "";
   const bool buttons = command == "buttons" && (argc == 2 || (argc == 4 && std::string(argv[2]) == "--topic"));
   const bool led = command == "led" && argc == 5;
-  if (!buttons && !led && !(command == "joints" && argc == 2)) return usage();
+  const bool joystick = command == "joystick" && argc == 2, topics = command == "topics" && argc == 2;
+  if (!buttons && !led && !joystick && !topics && !(command == "joints" && argc == 2)) return usage();
 
   int color[3] = {0, 0, 0};
   for (int i = 0; led && i < 3; ++i) {
@@ -128,5 +216,7 @@ int main(int argc, char** argv) {
   connectRobot(config.network);
   if (buttons) return checkButtons(argc == 4 ? argv[3] : config.button_topic);
   if (led) return checkLed(color[0], color[1], color[2]);
+  if (joystick) return checkJoystick(loadTopicNames().joystick);
+  if (topics) return checkTopics(loadTopicNames());
   return checkJoints();
 }

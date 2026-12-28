@@ -7,7 +7,9 @@
 // 로봇이 알려 주는 지금 상태.
 struct JointState {
   JointArray q{};               // 관절 각도 (rad)
+  JointArray dq{};              // 관절 속도 (rad/s)
   float roll = 0, pitch = 0;    // 몸통 기울기 (rad)
+  float yaw = 0;                // 몸통 방향 (rad)
   std::array<float, 3> gyro{};  // 몸통 각속도 (rad/s)
 };
 

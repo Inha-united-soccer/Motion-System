@@ -19,14 +19,19 @@ namespace {
 bool readState(const LowState& message, JointState* state) {
   const auto& motors = message.motor_state_serial();
   if (motors.size() != kJointCount) return false;
-  for (std::size_t i = 0; i < kJointCount; ++i) state->q[i] = motors[i].q();
+  for (std::size_t i = 0; i < kJointCount; ++i) {
+    state->q[i] = motors[i].q();
+    state->dq[i] = motors[i].dq();
+  }
   const auto& imu = message.imu_state();
   state->roll = imu.rpy()[0];
   state->pitch = imu.rpy()[1];
+  state->yaw = imu.rpy()[2];
   state->gyro = imu.gyro();
 
   const auto finite = [](float value) { return std::isfinite(value); };
-  return std::all_of(state->q.begin(), state->q.end(), finite) && finite(state->roll) && finite(state->pitch) &&
+  return std::all_of(state->q.begin(), state->q.end(), finite) && std::all_of(state->dq.begin(), state->dq.end(), finite) &&
+         finite(state->roll) && finite(state->pitch) && finite(state->yaw) &&
          std::all_of(state->gyro.begin(), state->gyro.end(), finite);
 }
 

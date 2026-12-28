@@ -15,7 +15,7 @@ add_library(rules STATIC
   guard/guard_logic.cpp guard/command_watch.cpp
   motion/motion_state.cpp motion/hold_detector.cpp motion/limp.cpp
   motion/pose_file.cpp motion/prepare.cpp motion/commander.cpp
-  robot/joints.cpp)
+  robot/joints.cpp robot/ball_message.cpp)
 
 enable_testing()
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/test_*.cpp)
@@ -39,7 +39,8 @@ if(BOOSTER_INCLUDE AND BOOSTER_LIBRARY)
 
   # robot_io: 로봇 입출력. Booster SDK는 이 안에서만 쓴다.
   add_library(robot_io STATIC
-    robot/connect.cpp robot/mode.cpp robot/buttons.cpp robot/joint_io.cpp robot/led.cpp robot/sound.cpp)
+    robot/connect.cpp robot/mode.cpp robot/buttons.cpp robot/joint_io.cpp robot/led.cpp robot/sound.cpp
+    robot/joystick.cpp robot/topics.cpp)
   target_include_directories(robot_io SYSTEM PRIVATE ${BOOSTER_INCLUDE})
   target_link_libraries(robot_io PUBLIC rules ${BOOSTER_LIBRARY} Threads::Threads ${CMAKE_DL_LIBS} rt)
 
