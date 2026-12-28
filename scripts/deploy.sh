@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mac에서 실행한다. 로봇의 ~/motion_system으로 복사하고, 로봇에서 빌드와 시험을 돌린다.
+# Mac에서 실행한다. 로봇의 ~/Workspace/motion_system으로 복사하고, 로봇에서 빌드와 시험을 돌린다.
 # 로봇에 이미 있는 config/는 덮어쓰지 않는다. 덮어쓰려면 --config를 붙인다.
 set -euo pipefail
 
@@ -17,12 +17,13 @@ if [ -z "$host" ]; then
 fi
 
 cd "$(dirname "$0")/.."
+dest="Workspace/motion_system"  # 로봇의 홈 폴더 기준
 rsync -a --delete --exclude=/.git --exclude=/.superpowers --exclude=/build --exclude=/logs --exclude=/config \
-  ./ "$host:motion_system/"
+  ./ "$host:$dest/"
 if $config; then
-  rsync -a config/ "$host:motion_system/config/"
+  rsync -a config/ "$host:$dest/config/"
 else
-  rsync -a --ignore-existing config/ "$host:motion_system/config/"
+  rsync -a --ignore-existing config/ "$host:$dest/config/"
 fi
 
-ssh "$host" 'cd motion_system && cmake -S . -B build && cmake --build build -j2 && ctest --test-dir build --output-on-failure && ls build/motion_guard build/motion_runner build/motion_check'
+ssh "$host" "cd $dest"' && cmake -S . -B build && cmake --build build -j2 && ctest --test-dir build --output-on-failure && ls build/motion_guard build/motion_runner build/motion_check'

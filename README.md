@@ -52,7 +52,7 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on
 ./scripts/deploy.sh booster@<로봇 IP>
 ```
 
-로봇의 `~/motion_system`에서 실행한다. 끝내기는 Ctrl+C이다.
+로봇의 `~/Workspace/motion_system`에서 실행한다. 끝내기는 Ctrl+C이다.
 
 ```bash
 ./scripts/run.sh

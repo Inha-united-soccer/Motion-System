@@ -49,7 +49,7 @@ cat /opt/booster/Gait/configs/K1/task_instruction.yaml
 ```
 
 - 비밀번호를 세 번까지 물을 수 있다.
-- 로봇의 `~/motion_system`에 복사하고, 로봇에서 빌드와 시험을 돌린다.
+- 로봇의 `~/Workspace/motion_system`에 복사하고, 로봇에서 빌드와 시험을 돌린다.
 
 | 결과 | 뜻 |
 |---|---|
@@ -57,7 +57,7 @@ cat /opt/booster/Gait/configs/K1/task_instruction.yaml
 | `Booster SDK가 없어 규칙과 시험만 빌드합니다`가 나옴 | C++용 SDK가 없다. 멈춘다 |
 | 컴파일 오류 | 진짜 SDK로는 처음 빌드하는 것이라 나올 수 있다. 오류 전체를 보낸다 |
 
-## 3. 하나씩 확인 (로봇의 `~/motion_system`에서)
+## 3. 하나씩 확인 (로봇의 `~/Workspace/motion_system`에서)
 
 로봇은 DAMP 상태로 둔다. 여기서 쓰는 `motion_check`는 관절 명령과 모드 변경을 보내지 않는다.
 
@@ -177,5 +177,5 @@ paplay sounds/custom_mode.wav
 - 로그 파일. Mac에서 가져온다.
 
 ```bash
-scp "booster@<로봇 IP>:motion_system/logs/*.log" ~/Desktop/
+scp "booster@<로봇 IP>:Workspace/motion_system/logs/*.log" ~/Desktop/
 ```
