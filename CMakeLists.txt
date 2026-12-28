@@ -13,7 +13,8 @@ include_directories(${PROJECT_SOURCE_DIR})
 add_library(rules STATIC
   common/config.cpp common/log.cpp
   guard/guard_logic.cpp guard/command_watch.cpp
-  motion/motion_state.cpp motion/limp.cpp
+  motion/motion_state.cpp motion/hold_detector.cpp motion/limp.cpp
+  motion/pose_file.cpp motion/prepare.cpp motion/commander.cpp
   robot/joints.cpp)
 
 enable_testing()
@@ -22,7 +23,7 @@ foreach(source ${TEST_SOURCES})
   get_filename_component(name ${source} NAME_WE)
   add_executable(${name} ${source})
   target_link_libraries(${name} rules)
-  add_test(NAME ${name} COMMAND ${name})
+  add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})  # config/를 읽는 시험이 있다
 endforeach()
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)

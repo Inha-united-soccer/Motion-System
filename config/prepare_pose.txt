@@ -1,0 +1,37 @@
+# 준비 자세: STAND를 2초 누르면 가는 자세.
+#
+# 임시 값이다. 로봇에서 직접 찾은 값으로 바꿀 것.
+#   다리: 곧게 편 자세 (모두 0도)        팔: 우리 정책의 기본 자세
+#   kp, kd: B-Human이 준비 자세에 쓰는 값
+#
+# 한 줄에 "관절 각도(도) kp kd"를 적는다. 관절 22개가 모두 있어야 한다.
+# 고친 뒤 F1(비상) → F1 길게 → STAND 순서로 누르면 새 값이 적용된다. 프로그램을 다시 켜지 않아도 된다.
+# 잘못된 줄이 있으면 STAND를 눌러도 움직이지 않고, 이유가 로그에 나온다.
+#
+# 관절                  각도(도)   kp    kd
+Head_Yaw                   0      10    1.2
+Head_Pitch                 0      10    1.2
+
+Left_Shoulder_Pitch        0      40    1.0
+Left_Shoulder_Roll       -80      40    1.0
+Left_Elbow_Pitch           0      40    1.0
+Left_Elbow_Yaw           -23      40    1.0
+
+Right_Shoulder_Pitch       0      40    1.0
+Right_Shoulder_Roll       80      40    1.0
+Right_Elbow_Pitch          0      40    1.0
+Right_Elbow_Yaw           23      40    1.0
+
+Left_Hip_Pitch             0      80    4.0
+Left_Hip_Roll              0      80    4.0
+Left_Hip_Yaw               0      80    4.0
+Left_Knee_Pitch            0      80    4.0
+Left_Ankle_Pitch           0      50    2.0
+Left_Ankle_Roll            0      25    2.0
+
+Right_Hip_Pitch            0      80    4.0
+Right_Hip_Roll             0      80    4.0
+Right_Hip_Yaw              0      80    4.0
+Right_Knee_Pitch           0      80    4.0
+Right_Ankle_Pitch          0      50    2.0
+Right_Ankle_Roll           0      25    2.0
