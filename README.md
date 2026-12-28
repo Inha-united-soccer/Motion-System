@@ -1,6 +1,6 @@
 # motion_system
 
-Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이다. 지금은 1단계(F1 길게 → 힘 없음, LED, 음성)까지 들어 있다.
+Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이다. 지금은 2단계(F1 길게 → 힘 없음, STAND 2초 → 준비 자세)까지 들어 있다.
 
 ## 프로그램
 
@@ -16,7 +16,7 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 |---|---|
 | `apps/` | 프로그램 시작 파일만 |
 | `guard/` | 감시: F1 규칙, CUSTOM 진입 판단, 모션 프로그램 켜고 끄기 |
-| `motion/` | 모션: 상태 규칙, 관절 명령, 상태 알림(LED·음성), 제어 루프 |
+| `motion/` | 모션: 상태 규칙, 상태별 관절 명령(힘 없음, 준비 자세), 상태 알림(LED·음성), 제어 루프 |
 | `robot/` | 로봇 입출력. Booster SDK는 여기서만 쓴다 |
 | `common/` | 설정 읽기, 로그, 코어 고정 |
 | `config/`, `sounds/`, `scripts/`, `tests/` | 설정 파일, 음성 파일, 실행·복사 스크립트, 규칙 시험 |
@@ -32,9 +32,9 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 5. `guard/guard.h`, `.cpp`: `run()`부터 읽는다. 버튼 처리 → 모드 요청 → 모드 확인, 끝낼 때는 `shutdown()`
 6. `guard/runner_process.h`, `.cpp`: 모션 프로그램을 켜고 끄는 방법
 7. `apps/runner_main.cpp`: 모션 프로그램의 시작
-8. `motion/motion_state.h`, `.cpp`와 `tests/test_motion_state.cpp`: 비상, 힘 없음, 준비 자세, 정책 실행 전환 규칙
+8. `motion/motion_state.h`, `.cpp`와 `tests/test_motion_state.cpp`: 비상, 힘 없음, 준비 자세 전환 규칙. 버튼을 2초 누른 것은 `motion/hold_detector`가 판단한다
 9. `motion/runner.h`, `.cpp`: `controlLoop()`가 핵심이다. 관절 상태 → 상태 판단 → 관절 명령
-10. `motion/limp`, `motion/indicator`: 힘 없음 명령, LED와 음성
+10. `motion/commander`: 상태별로 어떤 명령을 보낼지 정한다. 여기서 `motion/limp`(힘 없음), `motion/prepare`(준비 자세로 천천히 이동), `motion/pose_file`(자세 파일 읽기)을 쓴다. `motion/indicator`는 LED와 음성이다
 11. `robot/`: 로봇과 실제로 주고받는 부분. `joint_io` → `mode` → `buttons` → `led`, `sound`, `joints` 순서로 필요할 때 본다
 12. 나머지: `common/config`, `common/cpu`, `common/log`, `scripts/run.sh`, `scripts/deploy.sh`, `apps/check_main.cpp`
 
@@ -66,4 +66,4 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on
 
 ## 로봇에서 확인
 
-1단계를 로봇에서 확인하는 순서는 [docs/check-stage1.md](docs/check-stage1.md)에 있다.
+로봇에서 확인하는 순서는 [docs/check-stage1.md](docs/check-stage1.md)(F1, 버튼 이름 바꾸기)와 [docs/check-stage2.md](docs/check-stage2.md)(STAND, 준비 자세)에 있다.
