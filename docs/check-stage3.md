@@ -68,7 +68,17 @@ sudo grep -a -o 'rt/remote_controller[a-z_0-9]*' /opt/booster/bin/container/devi
 | `ros2 topic pub ... geometry_msgs/msg/Vector3` | ROS만 (`source /opt/ros/<버전>/setup.bash`) |
 | `ros2 topic echo /booster_vision/ball` | ROS와 INHA_Soccer의 `install/setup.bash`. 공 형식이 INHA_Soccer에 있기 때문이다 |
 
-INHA-Player의 vision을 켠 뒤:
+**토픽을 보내는 쪽은 `ROS_LOCALHOST_ONLY=1`로 켜야 한다** (로봇에서 확인함, 2026-12-28). 우리 프로그램은 `127.0.0.1`(로봇 안)로만 통신하고, ROS 2는 그대로 두면 랜 쪽으로만 자기를 알려서 서로를 찾지 못한다. INHA-Player를 켜는 터미널과 `ros2` 명령을 치는 터미널에서 먼저 아래를 친다.
+
+```bash
+export ROS_LOCALHOST_ONLY=1
+```
+
+- 서로 통신하는 프로그램(vision, brain 등)은 모두 같은 설정으로 켠다. 섞이면 서로를 못 찾는다.
+- `ros2 topic echo`가 안 보이면 `ros2 daemon stop`을 한 번 친다.
+- 이 설정에서도 INHA-Player가 로봇 상태를 받는지 본다: `ros2 topic hz /low_state`가 500 Hz쯤 나와야 한다.
+
+위 설정으로 INHA-Player의 vision을 켠 뒤:
 
 ```bash
 ./build/motion_check topics
@@ -95,7 +105,7 @@ ros2 topic pub -r 10 /motion_system/goal geometry_msgs/msg/Vector3 "{x: 1.0, y: 
 | 보이는 것 | 뜻 |
 |---|---|
 | 목표는 나오는데 공만 안 나온다 | 공 형식을 읽는 코드의 문제. `ros2 topic echo /booster_vision/ball --once`의 출력을 보낸다 |
-| 둘 다 안 나온다 | 통신 설정의 문제. `ros2 topic list`에 두 토픽이 있는지 보고 알려 준다 |
+| 둘 다 안 나온다 | 보내는 쪽이 `ROS_LOCALHOST_ONLY=1`이 아니다. 위의 `export`를 친 터미널에서 다시 켠다 |
 
 ### 5. 보낼 것
 
