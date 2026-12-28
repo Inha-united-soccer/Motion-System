@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 로봇에서 실행한다. 펌웨어가 몸체 버튼(F1, STAND, WALK)을 듣지 못하게 버튼 신호의 이름을 바꾼다.
-#   ./scripts/install.sh            이름을 바꾼다. 원본은 device_gateway.bak로 남긴다
+# 로봇에서 실행한다. 프로그램을 빌드하고, 펌웨어가 몸체 버튼(F1, STAND, WALK)을 듣지 못하게 버튼 신호의 이름을 바꾼다.
+# 코드를 새로 받을 때마다(git pull) 실행하면 된다. 이름이 이미 바뀌어 있으면 빌드만 한다.
+#   ./scripts/install.sh            빌드하고 이름을 바꾼다. 원본은 device_gateway.bak로 남긴다
 #   ./scripts/install.sh -d         원래대로 되돌린다 (백업 파일이 없어도 된다)
 #   ./scripts/install.sh --status   지금 상태를 보여 준다. 아무것도 바꾸지 않는다
 # 바꾸거나 되돌릴 때 booster-daemon을 잠깐 멈추므로 로봇의 힘이 빠진다. 매달거나 눕혀 놓고 한다.
@@ -24,12 +25,24 @@ case "${1:-}" in
   --status) show_status; exit 0 ;;
   "") action=apply; want=patched; topic=rt/button_even2 ;;
   -d) action=restore; want=original; topic=rt/button_event ;;
-  *) sed -n '2,6p' "$0"; exit 1 ;;
+  *) sed -n '2,7p' "$0"; exit 1 ;;
 esac
 
 if pgrep -x motion_guard >/dev/null || pgrep -x motion_runner >/dev/null; then
   echo "우리 프로그램이 켜져 있습니다. 먼저 끄세요 (run.sh를 켠 터미널에서 Ctrl+C)."
   exit 1
+fi
+
+if [ "$action" = apply ]; then
+  echo "빌드합니다."
+  cmake -S . -B build >/dev/null
+  cmake --build build -j2
+  ctest --test-dir build --output-on-failure
+  if ! [ -x build/motion_guard ]; then
+    echo "프로그램이 만들어지지 않았습니다. 로봇에 Booster SDK(C++)가 있는지 확인하세요."
+    exit 1
+  fi
+  echo
 fi
 
 state=$(sudo "${tool[@]}" status "$gateway")

@@ -36,32 +36,32 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 9. `motion/runner.h`, `.cpp`: `controlLoop()`가 핵심이다. 관절 상태 → 상태 판단 → 관절 명령
 10. `motion/commander`: 상태별로 어떤 명령을 보낼지 정한다. 여기서 `motion/limp`(힘 없음), `motion/prepare`(준비 자세로 천천히 이동), `motion/pose_file`(자세 파일 읽기)을 쓴다. `motion/indicator`는 LED와 음성이다
 11. `robot/`: 로봇과 실제로 주고받는 부분. `joint_io` → `mode` → `buttons` → `led`, `sound`, `joints` 순서로 필요할 때 본다
-12. 나머지: `common/config`, `common/cpu`, `common/log`, `scripts/run.sh`, `scripts/deploy.sh`, `apps/check_main.cpp`
+12. 나머지: `common/config`, `common/cpu`, `common/log`, `scripts/install.sh`, `scripts/run.sh`, `apps/check_main.cpp`
 
 ## 빌드와 실행
 
-Mac에서는 규칙과 시험만 빌드된다(Booster SDK가 없다).
+로봇에서 코드를 받는다. 처음 한 번만 한다.
 
 ```bash
-cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure
+cd ~/Workspace && git clone https://github.com/Inha-united-soccer/Motion-System.git motion_system
 ```
 
-로봇으로 복사하고 로봇에서 빌드한다.
+새 코드를 받을 때마다 아래를 실행한다. 빌드와 시험을 하고, 펌웨어가 몸체 버튼을 듣지 못하게 버튼 신호의 이름을 바꾼다. 이름이 이미 바뀌어 있으면 빌드만 한다. 이름을 되돌릴 때는 `./scripts/install.sh -d`를 쓴다.
 
 ```bash
-./scripts/deploy.sh booster@<로봇 IP>
+cd ~/Workspace/motion_system && git pull && ./scripts/install.sh
 ```
 
-로봇마다 처음 한 번은 펌웨어가 몸체 버튼을 듣지 못하게 한다. 되돌릴 때는 `-d`를 붙인다.
-
-```bash
-./scripts/install.sh
-```
-
-로봇의 `~/Workspace/motion_system`에서 실행한다. 끝내기는 Ctrl+C이다.
+켠다. 끝내기는 Ctrl+C이다.
 
 ```bash
 ./scripts/run.sh
+```
+
+Mac에는 Booster SDK가 없어서 규칙과 시험만 빌드된다.
+
+```bash
+cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure
 ```
 
 ## 로봇에서 확인

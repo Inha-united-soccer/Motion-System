@@ -18,29 +18,21 @@
 
 **준비 자세는 균형을 잡지 않는다.** 정해진 각도로 버티기만 한다. 바닥에 세웠을 때 F1을 누르면 그대로 쓰러지므로 손잡이를 잡고 있는다.
 
-## 1. 새 코드 올리기
-
-Mac에서 올린다.
+## 1. 새 코드 받기 (로봇에서)
 
 ```bash
-scp -r /Users/jaewook/Desktop/Robocup-RL/motion_system booster@<로봇 IP>:~/Workspace/
+cd ~/Workspace/motion_system && git pull && ./scripts/install.sh
 ```
 
-로봇에서 다시 빌드한다.
-
-```bash
-cd ~/Workspace/motion_system && rm -rf build && cmake -S . -B build && cmake --build build -j2 && ctest --test-dir build --output-on-failure
-```
-
-- [ ] `100% tests passed, 0 tests failed out of 10`이 나온다.
-- `scp`는 로봇의 `config/`도 Mac의 것으로 덮어쓴다. `gain_scale`도 Mac의 값(처음에는 0.3)으로 돌아간다. 로봇에서 고친 값이 있으면 올리기 전에 Mac으로 먼저 가져온다(6번).
+- [ ] `100% tests passed`가 나온다.
+- 버튼 이름이 이미 바뀌어 있으면 `install.sh`는 빌드만 하고 끝난다. 로봇의 힘은 빠지지 않는다.
+- 로봇에서 `config/`의 파일을 고친 상태이면 `git pull`이 멈출 수 있다. 그때는 6번처럼 고친 값을 먼저 올린다(commit, push).
 
 ## 2. 값이 들어 있는 파일
 
 | 파일 | 내용 |
 |---|---|
 | `config/prepare_pose.txt` | 관절 22개의 목표 각도(도), kp, kd. **지금 값은 임시 값이다** |
-| `config/motion.cfg`의 `gain_scale` | kp에 곱하는 값(0~1). 0.3이면 힘이 30%이다. 처음 값은 0.3이다 |
 | `config/motion.cfg`의 `prepare_time_s` | 자세까지 움직이는 시간(초) |
 
 - 로봇에서 `nano config/prepare_pose.txt`처럼 열어서 고친다.
@@ -48,10 +40,12 @@ cd ~/Workspace/motion_system && rm -rf build && cmake -S . -B build && cmake --b
 - 힘 없음에 들어갈 때마다 터미널에 읽은 결과가 나온다.
 
 ```
-준비 자세를 읽었습니다 (힘 30%, 이동 2.0초).
+준비 자세를 읽었습니다 (이동 2.0초).
 ```
 
-**STAND를 누르기 전에 이 줄의 힘이 생각한 값인지 꼭 확인한다.**
+**힘은 처음부터 파일에 적힌 kp·kd 그대로이다** (B-Human과 같다). 약한 힘으로 먼저 해 보고 싶으면 `prepare_pose.txt`의 kp를 낮춰서 시작한다.
+
+몸통이 15° 넘게 기울면 kp와 kd를 자동으로 줄인다. 60°부터는 25%이다. 준비 자세에서만 그렇다. 매달린 로봇이 기울어 있으면 힘이 조금 약하게 느껴질 수 있다.
 
 - 파일에 잘못된 곳이 있으면 아래처럼 나오고, STAND를 눌러도 움직이지 않는다. 몇 번째 줄인지 같이 나온다.
 
@@ -75,9 +69,9 @@ cd ~/Workspace/motion_system && rm -rf build && cmake -S . -B build && cmake --b
 
 2026-12-28에 본 값은 어깨 roll이 -84°와 +82°, 편 무릎이 0°였다. 다르게 나오면 STAND를 누르지 말고 알려 준다.
 
-## 4. 매달고, 약한 힘으로
+## 4. 매달고 준비 자세로
 
-`config/motion.cfg`의 `gain_scale`이 `0.3`인지 확인한 뒤 켠다.
+켠다.
 
 ```bash
 ./scripts/run.sh
@@ -85,7 +79,7 @@ cd ~/Workspace/motion_system && rm -rf build && cmake -S . -B build && cmake --b
 
 | 번호 | 할 일 | 통과 기준 |
 |---|---|---|
-| 4-1 | F1을 길게 누른다 | 힘 없음이 되고 `준비 자세를 읽었습니다 (힘 30%, 이동 2.0초).`가 나온다. **30%가 아니면 STAND를 누르지 않는다** |
+| 4-1 | F1을 길게 누른다 | 힘 없음이 되고 `준비 자세를 읽었습니다 (이동 2.0초).`가 나온다 |
 | 4-2 | STAND를 톡 누른다. 1.5초쯤 눌렀다 뗀다 | 두 번 모두 아무 일도 없다 |
 | 4-3 | STAND를 움직일 때까지 누른다 (2~2.5초) | "custom stand"가 들리고 LED가 준비 자세 색이 된다. 약 2초 동안 **천천히** 자세로 간다. 시작할 때 튀지 않는다 |
 | 4-4 | 자세를 본다 | 팔이 몸 옆으로 내려가고 다리가 펴진다. **엉뚱한 방향으로 가는 관절이 있으면 바로 F1을 누르고 멈춘다** |
@@ -94,13 +88,9 @@ cd ~/Workspace/motion_system && rm -rf build && cmake -S . -B build && cmake --b
 | 4-7 | 다시 준비 자세로 간 뒤, 다른 터미널에서 `pkill -9 motion_runner` | DAMP가 되고 힘이 빠진다 |
 | 4-8 | 다시 켜고 준비 자세에서 리모컨 LT+BACK | DAMP가 되고 힘이 빠진다. 그 뒤 F1을 길게 누르면 힘 없음으로 돌아온다 |
 
-약한 힘에서는 팔다리가 목표까지 다 가지 못할 수 있다. 정상이다.
+## 5. 매달고 자세 살펴보기
 
-## 5. 매달고, 전체 힘으로
-
-`gain_scale`을 `1.0`으로 바꾸고 F1 → F1 길게 → STAND 길게를 한다. `힘 100%`가 나오는지 본다.
-
-다른 터미널에서 각도를 본다.
+준비 자세에 둔 채로, 다른 터미널에서 각도를 본다.
 
 ```bash
 ./build/motion_check joints
@@ -125,10 +115,10 @@ cd ~/Workspace/motion_system && rm -rf build && cmake -S . -B build && cmake --b
 - 떨리거나 뜨거워지는 관절이 없는가
 - 다리를 0도로 둘지, 무릎을 조금 굽힐지
 
-찾은 값은 Mac으로 가져온다. 다시 올릴 때 지워지지 않게 하기 위해서다.
+찾은 값은 저장소에 올려 둔다. 로봇에서 한다.
 
 ```bash
-scp "booster@<로봇 IP>:Workspace/motion_system/config/*" /Users/jaewook/Desktop/Robocup-RL/motion_system/config/
+git add config/prepare_pose.txt && git commit -m "준비 자세 값" && git push
 ```
 
 ## 7. 안 될 때
@@ -151,5 +141,5 @@ scp "booster@<로봇 IP>:Workspace/motion_system/config/*" /Users/jaewook/Deskto
 - 로그 파일
 
 ```bash
-scp "booster@<로봇 IP>:Workspace/motion_system/logs/*.log" ~/Desktop/
+scp "booster@<로봇 IP>:Workspace/motion_system/logs/*.log" .
 ```

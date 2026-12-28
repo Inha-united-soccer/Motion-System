@@ -37,21 +37,33 @@ cat /sys/devices/system/cpu/isolated; ulimit -r
 | `/joint_ctrl`의 Publisher count | 0이다. 0이 아니면 관절 명령을 보내는 프로그램이 아직 켜져 있다 |
 | 떼어 둔 코어, 실시간 권한 | 적어 둔다 |
 
-## 2. 복사와 빌드 (Mac에서)
+## 2. 코드 받기와 빌드 (로봇에서)
+
+처음에는 코드를 받는다.
 
 ```bash
-/Users/jaewook/Desktop/Robocup-RL/motion_system/scripts/deploy.sh booster@<로봇 IP>
+cd ~/Workspace && git clone https://github.com/Inha-united-soccer/Motion-System.git motion_system
 ```
 
-- 로봇 주소만 적는다. 비밀번호를 세 번까지 물을 수 있다.
-- 로봇의 `~/Workspace/motion_system`에 복사하고, 로봇에서 빌드와 시험을 돌린다.
-- 로봇의 `config/`는 덮어쓰지 않는다.
+그 뒤로는 새 코드만 받는다.
+
+```bash
+cd ~/Workspace/motion_system && git pull
+```
+
+받은 뒤에는 `install.sh`를 실행한다. 빌드와 시험을 하고, 4번의 버튼 이름 바꾸기까지 한다. 이름이 이미 바뀌어 있으면 빌드만 하고 끝난다.
+
+```bash
+./scripts/install.sh
+```
 
 | 결과 | 뜻 |
 |---|---|
-| `100% tests passed`와 `build/motion_guard`, `build/motion_runner`, `build/motion_check`가 나옴 | 통과 |
-| `Booster SDK가 없어 규칙과 시험만 빌드합니다`가 나옴 | C++용 SDK가 없다. 멈춘다 |
+| `100% tests passed`가 나오고 `build/`에 `motion_guard`, `motion_runner`, `motion_check`가 생김 | 통과 |
+| `프로그램이 만들어지지 않았습니다` | C++용 Booster SDK가 없다. 멈춘다 |
 | 컴파일 오류 | 오류 전체를 보낸다 |
+
+버튼 이름을 아직 바꾸고 싶지 않으면 `로봇을 매달았거나 눕혔습니까?` 질문에 `yes`가 아닌 것을 입력한다. 빌드는 이미 끝난 상태로 남는다.
 
 ## 3. 하나씩 확인 (로봇의 `~/Workspace/motion_system`에서)
 
@@ -220,5 +232,5 @@ paplay sounds/custom_mode.wav
 - 로그 파일. Mac에서 가져온다.
 
 ```bash
-scp "booster@<로봇 IP>:Workspace/motion_system/logs/*.log" ~/Desktop/
+scp "booster@<로봇 IP>:Workspace/motion_system/logs/*.log" .
 ```

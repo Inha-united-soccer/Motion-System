@@ -2,3 +2,4 @@ build/
 logs/
 .superpowers/
 __pycache__/
+.DS_Store
