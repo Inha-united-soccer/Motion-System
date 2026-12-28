@@ -49,7 +49,7 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 16. `motion/fall.h`, `.cpp`: 넘어짐 판단(45°)과 머리 보호
 17. `motion/motion_state`: WALK, STAND, 넘어짐 전환. `motion/commander`: 정책 실행(기본 자세로 옮긴 뒤 정책의 목표를 유지)과 넘어짐의 명령
 18. `motion/runner.cpp`의 `controlLoop()`와 `policyStep()`: 관절 명령은 500 Hz, 정책은 20 ms마다 한 번
-19. `robot/joystick`, `robot/topics`(공 형식은 `robot/ball_message`), `robot/onnx_model`: 조이스틱, 토픽, 정책 파일
+19. `robot/joystick`, `robot/topics`(공 형식은 `robot/ball_message`, 걷기·킥 명령 형식은 `robot/goal_message`), `robot/onnx_model`: 조이스틱, 토픽, 정책 파일
 
 ## 토픽 (BT가 보내는 것)
 
@@ -58,8 +58,7 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 | 토픽 | 형식 | 뜻 |
 |---|---|---|
 | `/booster_vision/ball` | `vision_interface/msg/Ball` | 공 위치 `x y`(m)와 `confidence`. 0.4 이상만 쓴다 |
-| `/motion_system/goal` | `geometry_msgs/msg/Vector3` | `x`, `y` = 목표까지 남은 거리(m), `z` = 남은 각도(rad). 계속 보낸다. 0.5초 안 오면 제자리에 선다 |
-| `/motion_system/kick` | `geometry_msgs/msg/Vector3` | `x`가 0.5 이상이면 킥, `z` = 찰 방향(rad, 0이면 앞). 켜져 있는 동안 공을 차러 간다 |
+| `/motion_system/goal` | `geometry_msgs/msg/Twist` | 걷기와 킥. `linear.x`, `linear.y` = 목표까지 남은 거리(m), `angular.z` = theta(rad), `linear.z` = 킥 신호(0.5 이상이면 킥). 걷기일 때 theta는 남은 회전각, 킥일 때는 찰 방향(0이면 앞)이고 x, y는 쓰지 않는다. 킥 신호가 켜져 있는 동안 공을 차러 간다. 계속 보낸다. 0.5초 안 오면 제자리에 선다 |
 | `/motion_system/head` | `geometry_msgs/msg/Vector3` | `y` = 머리 pitch, `z` = 머리 yaw (rad). 2초 안 오면 공을 본다 |
 
 조이스틱에 입력이 있으면(스틱을 밀었거나 LB를 눌렀으면) 조이스틱이 토픽보다 먼저이다.

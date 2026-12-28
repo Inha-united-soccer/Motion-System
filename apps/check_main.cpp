@@ -144,9 +144,10 @@ int checkTopics(const TopicNames& names) {
   struct Seen {
     int count = 0;
     float a = 0, b = 0, c = 0;
+    bool kick = false;
   };
   std::mutex mutex;
-  Seen ball, goal, kick, head;
+  Seen ball, goal, head;
   const auto store = [&mutex](Seen* seen) {
     return [&mutex, seen](float a, float b, float c) {
       std::lock_guard<std::mutex> lock(mutex);
@@ -158,8 +159,14 @@ int checkTopics(const TopicNames& names) {
   };
   TopicListener::Handlers handlers;
   handlers.ball = store(&ball);
-  handlers.goal = store(&goal);
-  handlers.kick = store(&kick);
+  handlers.goal = [&mutex, &goal](float x, float y, float theta, bool kick) {
+    std::lock_guard<std::mutex> lock(mutex);
+    ++goal.count;
+    goal.a = x;
+    goal.b = y;
+    goal.c = theta;
+    goal.kick = kick;
+  };
   handlers.head = store(&head);
   TopicListener listener(names, handlers);
   logLine("토픽을 기다립니다. 끝내기: Ctrl+C");
@@ -179,11 +186,11 @@ int checkTopics(const TopicNames& names) {
     std::lock_guard<std::mutex> lock(mutex);
     std::printf("\n");
     show("공  ", names.ball, ball, "x %.2f y %.2f conf %.2f");
-    show("목표", names.goal, goal, "x %.2f y %.2f theta %.2f");
-    show("킥  ", names.kick, kick, "킥 %.0f (y %.0f) 방향 %.2f");
+    // 걷기와 킥은 한 토픽이다. 킥이면 theta가 찰 방향이고 x, y는 쓰지 않는다.
+    show("명령", names.goal, goal, goal.kick ? "킥  (x %.2f y %.2f) 찰 방향 %.2f" : "걷기 x %.2f y %.2f theta %.2f");
     show("머리", names.head, head, "(x %.0f) pitch %.2f yaw %.2f");
     std::fflush(stdout);
-    ball.count = goal.count = kick.count = head.count = 0;
+    ball.count = goal.count = head.count = 0;
   }
 }
 

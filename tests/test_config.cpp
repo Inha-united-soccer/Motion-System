@@ -25,7 +25,8 @@ int main() {
   auto topics = [](const char* text, std::string* error) { std::istringstream s(text); return parseTopicNames(s, error); };
   CHECK(topics("", &e)->ball == "/booster_vision/ball" && topics("", &e)->joystick == "rt/remote_controller_state");
   { auto t = topics("ball_topic /a/ball  # 설명\ngoal_topic /g\n", &e);
-    CHECK(t && t->ball == "/a/ball" && t->goal == "/g" && t->kick == "/motion_system/kick"); }
+    CHECK(t && t->ball == "/a/ball" && t->goal == "/g" && t->head == "/motion_system/head"); }
+  CHECK(!topics("kick_topic /motion_system/kick\n", &e) && e.find("kick_topic") != std::string::npos);  // 킥 토픽은 없어졌다. 킥은 goal_topic으로 온다
   CHECK(!topics("ball_topik /a\n", &e) && e.find("ball_topik") != std::string::npos);              // 모르는 이름
   CHECK(!topics("ball_topic ball\n", &e) && !topics("ball_topic /a /b\n", &e));                   // "/"나 "rt/"로 시작하는 이름 하나
   CHECK(!topics("ball_topic /\n", &e) && !topics("joystick_topic rt/\n", &e));

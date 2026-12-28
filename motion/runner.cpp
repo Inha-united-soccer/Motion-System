@@ -78,18 +78,13 @@ Runner::Runner(const Config& config, const TopicNames& topics)
     received_.ball_y = y;
     received_.ball_time = now();
   };
-  handlers.goal = [this](float x, float y, float theta) {
+  handlers.goal = [this](float x, float y, float theta, bool kick) {  // 걷기와 킥이 한 토픽으로 온다
     std::lock_guard<std::mutex> lock(mutex_);
     received_.topics.goal_x = x;
     received_.topics.goal_y = y;
     received_.topics.goal_theta = theta;
+    received_.topics.goal_kick = kick;
     received_.topics.goal_time = now();
-  };
-  handlers.kick = [this](float on, float, float theta) {  // x가 0.5 이상이면 킥, z는 찰 방향
-    std::lock_guard<std::mutex> lock(mutex_);
-    received_.topics.kick = on >= 0.5f;
-    received_.topics.kick_theta = theta;
-    received_.topics.kick_time = now();
   };
   handlers.head = [this](float, float pitch, float yaw) {  // y는 pitch, z는 yaw
     std::lock_guard<std::mutex> lock(mutex_);

@@ -26,8 +26,8 @@ struct Config {
 
 // config/topics.cfg의 값. "/"로 시작하면 ROS 2 토픽 이름, "rt/"로 시작하면 DDS 이름이다.
 struct TopicNames {
-  std::string ball = "/booster_vision/ball", goal = "/motion_system/goal", kick = "/motion_system/kick",
-              head = "/motion_system/head", joystick = "rt/remote_controller_state";
+  std::string ball = "/booster_vision/ball", goal = "/motion_system/goal", head = "/motion_system/head",
+              joystick = "rt/remote_controller_state";
 };
 
 // "이름 값"을 한 줄씩 읽는다. # 뒤는 설명이다. 잘못된 줄이 있으면 error에 이유를 쓰고 nullopt.
@@ -36,7 +36,7 @@ std::optional<Config> parseConfig(std::istream& in, std::string* error);
 // 지금 폴더의 config/motion.cfg를 읽는다. 잘못됐으면 이유를 출력하고 프로그램을 끝낸다.
 Config loadConfig();
 
-// 형식은 motion.cfg와 같다. 이름은 ball_topic, goal_topic, kick_topic, head_topic, joystick_topic이다.
+// 형식은 motion.cfg와 같다. 이름은 ball_topic, goal_topic, head_topic, joystick_topic이다.
 std::optional<TopicNames> parseTopicNames(std::istream& in, std::string* error);
 
 // 지금 폴더의 config/topics.cfg를 읽는다. 잘못됐으면 이유를 출력하고 프로그램을 끝낸다.

@@ -56,18 +56,19 @@ MotionCommand CommandSource::choose(const Joystick& joystick, const TopicInput& 
     return command;
   }
 
-  // 2. BT 토픽. 목표와 킥은 따로 본다.
+  // 2. BT 토픽. 걷기와 킥이 한 토픽으로 온다.
   if (fresh(topics.goal_time, now, settings_.timeout_s) && usable(topics.goal_x) && usable(topics.goal_y) &&
       usable(topics.goal_theta)) {
-    command.x = topics.goal_x;
-    command.y = topics.goal_y;
-    command.theta = topics.goal_theta;
-    guardOverflow(&command.x, &command.y);
-    source_ = Source::kTopic;
-  }
-  if (topics.kick && fresh(topics.kick_time, now, settings_.timeout_s) && usable(topics.kick_theta)) {
-    command.kick = true;
-    command.kick_theta = topics.kick_theta;
+    if (topics.goal_kick) {
+      // 킥: theta가 찰 방향이다. 걷기 목표는 0 0 0으로 두어, 공이 안 보여 차지 못하는 동안은 제자리에 선다.
+      command.kick = true;
+      command.kick_theta = topics.goal_theta;
+    } else {
+      command.x = topics.goal_x;
+      command.y = topics.goal_y;
+      command.theta = topics.goal_theta;
+      guardOverflow(&command.x, &command.y);
+    }
     source_ = Source::kTopic;
   }
 

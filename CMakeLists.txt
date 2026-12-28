@@ -16,7 +16,7 @@ add_library(rules STATIC
   motion/motion_state.cpp motion/hold_detector.cpp motion/limp.cpp
   motion/pose_file.cpp motion/prepare.cpp motion/commander.cpp
   motion/command_source.cpp motion/policy.cpp motion/fall.cpp
-  robot/joints.cpp robot/ball_message.cpp)
+  robot/joints.cpp robot/ball_message.cpp robot/goal_message.cpp)
 
 enable_testing()
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/test_*.cpp)

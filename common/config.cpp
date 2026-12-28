@@ -58,7 +58,6 @@ bool readValue(const std::string& name, std::istream& in, Config* c) {
 bool readValue(const std::string& name, std::istream& in, TopicNames* t) {
   std::string* target = name == "ball_topic"       ? &t->ball
                         : name == "goal_topic"     ? &t->goal
-                        : name == "kick_topic"     ? &t->kick
                         : name == "head_topic"     ? &t->head
                         : name == "joystick_topic" ? &t->joystick
                                                    : nullptr;

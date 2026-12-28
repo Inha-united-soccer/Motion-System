@@ -64,7 +64,7 @@ sudo grep -a -o 'rt/remote_controller[a-z_0-9]*' /opt/booster/bin/container/devi
 
 | 명령 | 그 터미널에서 필요한 것 |
 |---|---|
-| `ros2 topic pub ... geometry_msgs/msg/Vector3` | ROS만 (`source /opt/ros/<버전>/setup.bash`) |
+| `ros2 topic pub ... geometry_msgs/msg/Twist`(또는 `Vector3`) | ROS만 (`source /opt/ros/<버전>/setup.bash`) |
 | `ros2 topic echo /booster_vision/ball` | ROS와 INHA_Soccer의 `install/setup.bash`. 공 형식이 INHA_Soccer에 있기 때문이다 |
 
 **토픽을 보내는 쪽은 `ROS_LOCALHOST_ONLY=1`로 켜야 한다** (로봇에서 확인함, 2026-12-28). 우리 프로그램은 `127.0.0.1`(로봇 안)로만 통신하고, ROS 2는 그대로 두면 랜 쪽으로만 자기를 알려서 서로를 찾지 못한다. INHA-Player를 켜는 터미널과 `ros2` 명령을 치는 터미널에서 먼저 아래를 친다.
@@ -87,16 +87,21 @@ export ROS_LOCALHOST_ONLY=1
 
 ```
 공   /booster_vision/ball      30 Hz  x 1.20 y -0.10 conf 0.85
-목표 /motion_system/goal      (안 옴)
-킥   /motion_system/kick      (안 옴)
+명령 /motion_system/goal      (안 옴)
 머리 /motion_system/head      (안 옴)
 ```
 
 - [ ] 공이 카메라에 보일 때 공 줄에 값이 나온다. x는 앞쪽 거리(m), y는 왼쪽이 +이다.
-- [ ] 다른 터미널에서 아래를 켜면 목표 줄에 `10 Hz  x 1.00 y 0.00 theta 0.00`이 나온다.
+- [ ] 다른 터미널에서 아래를 켜면 명령 줄에 `10 Hz  걷기 x 1.00 y 0.00 theta 0.00`이 나온다. 걷기와 킥은 이 토픽 하나로 온다(`geometry_msgs/msg/Twist`: `linear.x`, `linear.y`, `angular.z` = x, y, theta, `linear.z` = 킥 신호).
 
 ```bash
-ros2 topic pub -r 10 /motion_system/goal geometry_msgs/msg/Vector3 "{x: 1.0, y: 0.0, z: 0.0}"
+ros2 topic pub -r 10 /motion_system/goal geometry_msgs/msg/Twist "{linear: {x: 1.0}}"
+```
+
+- [ ] 아래를 켜면 명령 줄에 `10 Hz  킥  (x 0.00 y 0.00) 찰 방향 0.50`이 나온다. 킥 신호가 켜지면 theta가 찰 방향이다.
+
+```bash
+ros2 topic pub -r 10 /motion_system/goal geometry_msgs/msg/Twist "{linear: {z: 1.0}, angular: {z: 0.5}}"
 ```
 
 **안 나올 때 알려 줄 것**
@@ -202,7 +207,7 @@ cd ~/Workspace/Motion-System && git pull && ./scripts/install.sh
 `export ROS_LOCALHOST_ONLY=1`을 친 터미널에서:
 
 ```bash
-ros2 topic pub -r 20 /motion_system/goal geometry_msgs/msg/Vector3 "{x: 1.0, y: 0.0, z: 0.0}"
+ros2 topic pub -r 20 /motion_system/goal geometry_msgs/msg/Twist "{linear: {x: 1.0}}"
 ```
 
 - [ ] `명령: 토픽`이 나오고 걷는 동작을 한다. Ctrl+C로 끊으면 0.5초쯤 뒤 `명령: 없음 (0 0 0)`이 나오고 멈춘다.
@@ -218,7 +223,7 @@ vision을 켜고(`ROS_LOCALHOST_ONLY=1`) 공을 로봇 앞 1 m쯤에 둔다.
 - [ ] 조이스틱 없이 아래를 켠다: 공이 보이는 동안 `킥 시작`. 공을 치우면 1초쯤 뒤 `킥 끝`, 다시 놓으면 다시 `킥 시작`. Ctrl+C로 끊으면 `킥 끝`.
 
 ```bash
-ros2 topic pub -r 20 /motion_system/kick geometry_msgs/msg/Vector3 "{x: 1.0, y: 0.0, z: 0.0}"
+ros2 topic pub -r 20 /motion_system/goal geometry_msgs/msg/Twist "{linear: {z: 1.0}}"
 ```
 
 ### 9. 넘어짐
@@ -251,10 +256,10 @@ ros2 topic pub -r 20 /motion_system/kick geometry_msgs/msg/Vector3 "{x: 1.0, y: 
 
 - [ ] STAND → WALK: 잡아 주지 않아도 서 있다.
 - [ ] 스틱으로 앞, 뒤, 옆, 회전. 놓으면 선다.
-- [ ] 목표 토픽 `1 0 0`, `0 0 1`: 걷고, 끊으면 선다.
+- [ ] 명령 토픽으로 걷기 `1 0 0`, `0 0 1`: 걷고, 끊으면 선다.
 - [ ] 공 앞에서 LB: 공을 찬다. 오른쪽 스틱을 왼쪽으로 민 채 LB: 왼쪽으로 찬다.
 - [ ] LB를 누른 채로 둔다: 공을 찬 뒤 선다. 다시 차려면 LB를 뗐다가 눌러야 한다.
-- [ ] 킥 토픽을 켜 둔다: 공을 찬 뒤에도 멀어진 공을 다시 쫓아가 찬다. 끊으면 선다.
+- [ ] 명령 토픽의 킥 신호를 켜 둔다: 공을 찬 뒤에도 멀어진 공을 다시 쫓아가 찬다. 끊으면 선다.
 - [ ] 걷는 중 F1: 바로 힘이 빠진다(잡고 있는다).
 - [ ] (매트 위에서, 잡아 줄 준비를 하고) 넘어뜨린다: 힘이 빠지고 머리가 바닥 반대쪽으로 간다.
 - [ ] 5분 동안 `정책 ... Hz` 줄이 기준 안이다.

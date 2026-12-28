@@ -12,12 +12,11 @@ struct CommandSettings {
 };
 
 // 토픽으로 마지막에 받은 값과 받은 시각(초). 받은 적이 없으면 시각이 -1이다.
+// 걷기와 킥은 한 토픽으로 온다. goal_kick이 켜져 있으면 goal_theta가 찰 방향이고 goal_x, goal_y는 쓰지 않는다.
 struct TopicInput {
   float goal_x = 0, goal_y = 0, goal_theta = 0;
+  bool goal_kick = false;
   double goal_time = -1;
-  bool kick = false;
-  float kick_theta = 0;
-  double kick_time = -1;
 };
 
 // 이번 step에 정책에 줄 명령을 고른다.

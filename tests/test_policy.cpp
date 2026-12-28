@@ -54,6 +54,9 @@ int main() {
   { Fake f; Policy p = make(f); p.start(); p.step(still()); p.step(go(12, 0, 0)); CHECK(near(f.seen[GOAL], 3) && !p.arrived()); }
   { Fake f; Policy p = make(f); p.start(); p.step(still()); CHECK(p.step(go(-600, 800, 40)));
     CHECK(near(f.seen[GOAL], -1.8f, 1e-3f) && near(f.seen[GOAL + 1], 2.4f, 1e-3f) && std::isfinite(f.seen[GOAL + 2])); }
+  // 킥 신호가 켜져 있는데 공이 없으면 차지 않고 제자리에 선다 (토픽의 킥은 x, y, theta가 0으로 들어온다)
+  { Fake f; Policy p = make(f); p.start(); PolicyInputs in = kick(0.8f, 0, 1.0f); in.ball_age_s = 1e9; CHECK(p.step(in));
+    CHECK(!p.kicking() && p.arrived() && f.seen[GOAL] == 0 && f.seen[GOAL + 1] == 0 && f.seen[GOAL + 2] == 0 && f.seen[KICK + 9] == 0); }
   // 각도는 아무리 커도 숫자가 아닌 값을 만들지 않는다 (걷기의 theta, 킥의 찰 방향)
   { Fake f; Policy p = make(f); p.start(); p.step(still()); CHECK(p.step(go(1, 0, 3e38f)));
     for (int i = GOAL; i < GOAL + 3; ++i) CHECK(std::isfinite(f.seen[i]) && std::fabs(f.seen[i]) < 4);
