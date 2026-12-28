@@ -1,6 +1,12 @@
 #include "motion/motion_state.h"
 
-MotionStateMachine::MotionStateMachine(double hold_s, float, float) : stand_(hold_s) {}
+#include <cmath>
+
+MotionStateMachine::MotionStateMachine(const StateSettings& settings)
+    : settings_(settings),
+      stand_(settings.hold_s),
+      walk_(settings.hold_s),
+      fall_(settings.fall_angle_rad, settings.fall_confirm_s) {}
 
 void MotionStateMachine::onButton(Button button, ButtonEvent event, double now) {
   if (button == Button::kF1) {
@@ -10,7 +16,13 @@ void MotionStateMachine::onButton(Button button, ButtonEvent event, double now) 
       wait_mode_change_ = true;
     }
   } else if (button == Button::kStand) {
-    stand_.onEvent(event, now);
+    if (state_ == MotionState::kPolicy && event == ButtonEvent::kPressDown) {
+      set(MotionState::kPrepare);  // 정책 실행 중에는 누르는 순간 준비 자세로 돌아간다
+    } else {
+      stand_.onEvent(event, now);
+    }
+  } else if (button == Button::kWalk) {
+    walk_.onEvent(event, now);
   }
 }
 
@@ -20,10 +32,36 @@ MotionState MotionStateMachine::update(const Sensors& sensors, double now) {
 
   if (sensors.mode != RobotMode::kCustom || !sensors.low_state_ok) {
     set(MotionState::kEmergency);
-  } else if (state_ == MotionState::kEmergency) {
-    if (!wait_mode_change_) set(MotionState::kLimp);
-  } else if (state_ == MotionState::kLimp) {
-    if (sensors.prepare_ready && stand_.held(now)) set(MotionState::kPrepare);
+    return state_;
+  }
+  switch (state_) {
+    case MotionState::kEmergency:
+      if (!wait_mode_change_) set(MotionState::kLimp);
+      break;
+    case MotionState::kLimp:
+      if (sensors.prepare_ready && stand_.held(now)) set(MotionState::kPrepare);
+      break;
+    case MotionState::kPrepare: {
+      // 똑바로 서서 흔들리지 않을 때만 정책을 켠다.
+      const bool upright = std::fabs(sensors.roll) < settings_.upright_rad && std::fabs(sensors.pitch) < settings_.upright_rad &&
+                           std::fabs(sensors.gyro[0]) < settings_.upright_gyro &&
+                           std::fabs(sensors.gyro[1]) < settings_.upright_gyro &&
+                           std::fabs(sensors.gyro[2]) < settings_.upright_gyro;
+      if (sensors.policy_ready && upright && walk_.held(now)) set(MotionState::kPolicy);
+      break;
+    }
+    case MotionState::kPolicy:
+      if (sensors.policy_failed) {
+        set(MotionState::kLimp);
+      } else if (fall_.update(sensors.roll, sensors.pitch, now)) {
+        set(MotionState::kFall);
+        fall_since_ = now;
+      }
+      break;
+    case MotionState::kFall:
+      // 넘어진 동안에는 STAND도 WALK도 듣지 않는다. 시간이 지나면 힘 없음이 되고, 사람이 일으켜 세운 뒤 STAND부터 다시 한다.
+      if (now - fall_since_ >= settings_.fall_hold_s) set(MotionState::kLimp);
+      break;
   }
   return state_;
 }
@@ -31,5 +69,8 @@ MotionState MotionStateMachine::update(const Sensors& sensors, double now) {
 void MotionStateMachine::set(MotionState state) {
   if (state == state_) return;
   state_ = state;
-  stand_.reset();  // 상태가 바뀌기 전부터 누르고 있던 버튼은 잊는다
+  // 상태가 바뀌기 전부터 누르고 있던 버튼과 기울어 있던 시간은 잊는다.
+  stand_.reset();
+  walk_.reset();
+  fall_.reset();
 }

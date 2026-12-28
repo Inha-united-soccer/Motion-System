@@ -18,10 +18,22 @@ constexpr double kJointStateLost = 0.1;                // 관절 상태가 이�
 constexpr double kModeTimeout = 2.0;                   // 모드를 이만큼(초) 못 읽으면 모르는 것으로 본다
 constexpr int kRealtimePriority = 20;
 
+// 설정 파일의 값을 상태 규칙이 쓰는 단위(rad, 초)로 옮긴다.
+StateSettings stateSettings(const Config& config) {
+  StateSettings s;
+  s.hold_s = config.hold_s;
+  s.upright_rad = config.upright_deg * kToRad;
+  s.upright_gyro = config.upright_gyro_dps * kToRad;
+  s.fall_angle_rad = config.fall_angle_deg * kToRad;
+  s.fall_confirm_s = config.fall_confirm_s;
+  s.fall_hold_s = config.fall_hold_s;
+  return s;
+}
+
 }  // namespace
 
 Runner::Runner(const Config& config)
-    : machine_(config.hold_s, config.upright_deg * kToRad, config.upright_gyro_dps * kToRad),
+    : machine_(stateSettings(config)),
       joint_states_([this](const JointState* state) { onJointState(state); }),
       buttons_(config.button_topic, [this](int button, int event) { onButton(button, event); }) {
   // 여기까지 만들어진 수신 스레드는 5번 코어를 쓴다. 이제부터 만드는 스레드는 0~3번을 쓴다.
