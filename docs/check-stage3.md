@@ -59,6 +59,15 @@ sudo grep -a -o 'rt/remote_controller[a-z_0-9]*' /opt/booster/bin/container/devi
 
 ### 4. 토픽
 
+**`motion_check`와 우리 프로그램은 `source`가 필요 없다.** ROS를 쓰지 않고 Booster SDK로 토픽을 받으며, 공 형식(`vision_interface/msg/Ball`)을 읽는 코드가 우리 폴더 안에 들어 있다. INHA_Soccer를 빌드하거나 source하지 않아도 된다.
+
+`source`가 필요한 것은 아래에서 `ros2` 명령을 치는 터미널뿐이다.
+
+| 명령 | 그 터미널에서 필요한 것 |
+|---|---|
+| `ros2 topic pub ... geometry_msgs/msg/Vector3` | ROS만 (`source /opt/ros/<버전>/setup.bash`) |
+| `ros2 topic echo /booster_vision/ball` | ROS와 INHA_Soccer의 `install/setup.bash`. 공 형식이 INHA_Soccer에 있기 때문이다 |
+
 INHA-Player의 vision을 켠 뒤:
 
 ```bash
