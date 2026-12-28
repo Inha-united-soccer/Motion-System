@@ -32,8 +32,12 @@ class CommandSource {
   // yaw: 지금 몸의 방향(rad). 조이스틱 킥의 방향을 기억하는 데 쓴다.
   MotionCommand choose(const Joystick& joystick, const TopicInput& topics, float yaw, double now);
 
+  enum class Source { kNone, kJoystick, kTopic };
+  Source source() const { return source_; }  // 방금 choose()가 고른 쪽
+
  private:
   CommandSettings settings_;
+  Source source_ = Source::kNone;
   bool kick_was_pressed_ = false;
   float kick_direction_ = 0;  // 킥 버튼을 누른 순간에 정한 찰 방향. 몸이 돌아도 바뀌지 않게 yaw를 더해 둔다
 };

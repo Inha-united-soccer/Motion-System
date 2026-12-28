@@ -9,6 +9,12 @@ static TopicInput goal(float x, float y, float theta, double time) { TopicInput 
 int main() {
   const TopicInput none;
   { CommandSource s({}); auto c = s.choose(Joystick{}, none, 0, 10); CHECK(c.x == 0 && c.y == 0 && c.theta == 0 && !c.kick); }   // 아무것도 없으면 0 0 0
+  { using From = CommandSource::Source; CommandSource s({});                                                                       // 어느 쪽을 골랐는지
+    s.choose(Joystick{}, none, 0, 10); CHECK(s.source() == From::kNone);
+    s.choose(joy(1, 0), none, 0, 10); CHECK(s.source() == From::kJoystick);
+    s.choose(joy(0, 0), goal(1, 0, 0, 9.9), 0, 10); CHECK(s.source() == From::kTopic);
+    s.choose(joy(0, 0, 0, 0, true), none, 0, 10); CHECK(s.source() == From::kJoystick);
+    TopicInput k; k.kick = true; k.kick_time = 9.9; s.choose(Joystick{}, k, 0, 10); CHECK(s.source() == From::kTopic); }
   { CommandSource s({}); auto c = s.choose(joy(1, 0), none, 0, 10); CHECK(c.x == 1 && c.y == 0 && c.theta == 0 && !c.kick); }    // 앞으로 끝까지 → 1 0 0
   { CommandSource s({}); auto c = s.choose(joy(-0.5f, 0.2f, -1), none, 0, 10); CHECK(near(c.x, -0.5f) && near(c.y, 0.2f) && near(c.theta, -1)); }
   { CommandSettings st; st.max_x = 0.5f; st.max_theta = 2; CommandSource s(st); auto c = s.choose(joy(1, 0, 0.5f), none, 0, 10); CHECK(near(c.x, 0.5f) && near(c.theta, 1)); }

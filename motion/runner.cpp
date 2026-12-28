@@ -30,14 +30,75 @@ StateSettings stateSettings(const Config& config) {
   return s;
 }
 
+// 설정 파일의 조이스틱 값을 명령 고르기 규칙으로 옮긴다.
+CommandSettings commandSettings(const Config& config) {
+  CommandSettings s;
+  s.deadzone = config.joy_deadzone;
+  s.kick_deadzone = config.joy_kick_deadzone;
+  s.max_x = config.joy_max_x;
+  s.max_y = config.joy_max_y;
+  s.max_theta = config.joy_max_theta;
+  s.kick_button = config.joy_kick_button;
+  s.timeout_s = config.command_timeout_s;
+  return s;
+}
+
 }  // namespace
 
-Runner::Runner(const Config& config)
-    : machine_(stateSettings(config)),
+Runner::Runner(const Config& config, const TopicNames& topics)
+    : config_(config),
+      machine_(stateSettings(config)),
+      command_source_(commandSettings(config)),
+      policy_([this](const float* input, float* output) { return model_ && model_->run(input, output); }),
       joint_states_([this](const JointState* state) { onJointState(state); }),
       buttons_(config.button_topic, [this](int button, int event) { onButton(button, event); }) {
-  // 여기까지 만들어진 수신 스레드는 5번 코어를 쓴다. 이제부터 만드는 스레드는 0~3번을 쓴다.
+  // 여기까지 만들어진 수신 스레드(관절 상태, 버튼)는 5번 코어를 쓴다. 이제부터 만드는 것은 0~3번을 쓴다.
   useCores(kOtherCores);
+  commander_.setPolicyBlend(config.policy_blend_s);
+
+  // 정책 파일은 여기서 한 번 읽는다. 읽지 못해도 계속 켜 두고, WALK만 듣지 않는다.
+  std::string error;
+  model_ = OnnxModel::load(config.policy_file, kPolicyInputs, kPolicyOutputs, &error);
+  if (model_) {
+    logLine("정책 파일을 읽었습니다: %s", config.policy_file.c_str());
+  } else {
+    logLine("주의: 정책 파일을 읽지 못해 WALK가 동작하지 않습니다. %s", error.c_str());
+  }
+
+  // 조이스틱과 토픽. 받은 값과 시각만 적어 두고, 제어 스레드가 깨어날 때 가져간다.
+  joystick_ = std::make_unique<JoystickListener>(topics.joystick, [this](const Joystick& joystick) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    received_.joystick = joystick;
+  });
+  TopicListener::Handlers handlers;
+  handlers.ball = [this](float x, float y, float confidence) {
+    if (confidence < kBallMinConfidence) return;  // 확실하지 않은 공은 버린다
+    std::lock_guard<std::mutex> lock(mutex_);
+    received_.ball_x = x;
+    received_.ball_y = y;
+    received_.ball_time = now();
+  };
+  handlers.goal = [this](float x, float y, float theta) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    received_.topics.goal_x = x;
+    received_.topics.goal_y = y;
+    received_.topics.goal_theta = theta;
+    received_.topics.goal_time = now();
+  };
+  handlers.kick = [this](float on, float, float theta) {  // x가 0.5 이상이면 킥, z는 찰 방향
+    std::lock_guard<std::mutex> lock(mutex_);
+    received_.topics.kick = on >= 0.5f;
+    received_.topics.kick_theta = theta;
+    received_.topics.kick_time = now();
+  };
+  handlers.head = [this](float, float pitch, float yaw) {  // y는 pitch, z는 yaw
+    std::lock_guard<std::mutex> lock(mutex_);
+    received_.head_pitch = pitch;
+    received_.head_yaw = yaw;
+    received_.head_time = now();
+  };
+  topics_ = std::make_unique<TopicListener>(topics, handlers);
+
   indicator_ = std::make_unique<StateIndicator>(config);
   indicator_->show(MotionState::kEmergency);
   control_ = std::thread([this] { controlLoop(); });
@@ -48,6 +109,7 @@ void Runner::run(const std::atomic<bool>& stop) {
   double next_report = now() + 5.0;
   while (!stop) {
     updateMode();
+    reportChanges();
     if (now() >= next_report) {
       report(5.0);
       next_report += 5.0;
@@ -97,15 +159,19 @@ void Runner::controlLoop() {
   MotionState shown = MotionState::kEmergency;
   unsigned long seen = 0;
   double last_state = 0, last_send = 0;
+  bool policy_started = false;  // 이번 정책 실행에서 정책을 시작했다
+  double next_policy = 0;       // 다음에 정책을 돌릴 시각
 
   while (!finished_) {
     Measured m;
     std::vector<ButtonInput> inputs;
+    Received received;
     {
       std::unique_lock<std::mutex> lock(mutex_);
       wake_.wait_for(lock, kTick, [&] { return measured_.count != seen; });
       m = measured_;
       inputs.swap(inputs_);
+      received = received_;
     }
     const double t = now();
     const bool fresh = m.count != seen;  // 이번에 새 관절 상태를 받았다
@@ -117,6 +183,9 @@ void Runner::controlLoop() {
     sensors.mode = t - mode_time_ < kModeTimeout ? mode_.load() : RobotMode::kUnknown;
     // 준비 자세는 방금 받은 각도에서 출발해야 튀지 않는다. 그래서 새 상태를 받은 때에만 STAND를 받아 준다.
     sensors.prepare_ready = fresh && commander_.prepareReady();
+    sensors.policy_ready = model_ != nullptr;
+    sensors.policy_failed = policy_failed_;
+    policy_failed_ = false;
     sensors.roll = m.joints.roll;
     sensors.pitch = m.joints.pitch;
     sensors.gyro = m.joints.gyro;
@@ -127,15 +196,79 @@ void Runner::controlLoop() {
       if (state == MotionState::kLimp) loadPrepare();
       commander_.enter(state, m.joints.q, t);
       indicator_->show(state);
+      if (state == MotionState::kFall) {
+        fall_roll_ = m.joints.roll;
+        fall_pitch_ = m.joints.pitch;
+        ++falls_;
+      }
+      policy_started = false;
+      command_from_ = 0;
+      kicking_ = false;
       shown = state;
     }
     if (m.count == 0) continue;  // 관절 각도를 모르는 동안에는 명령을 보내지 않는다
+
+    // 정책은 20 ms마다 한 번 돌린다(50 Hz). 그 사이에는 같은 목표를 500 Hz로 다시 보낸다.
+    // 새 관절 상태를 받은 때에만 돌리므로, 관절 상태가 끊긴 동안에는 돌지 않는다.
+    if (state == MotionState::kPolicy && fresh && commander_.policyRunning(t)) {
+      if (!policy_started) {
+        policy_.start();
+        policy_started = true;
+        next_policy = t;
+      }
+      if (t >= next_policy) {
+        // 한 step 넘게 밀렸으면 밀린 만큼 몰아서 돌리지 않고 지금부터 다시 센다. 몰아서 돌리면 정책의 시계가 빨라진다.
+        if (t - next_policy > kPolicyDt) next_policy = t;
+        next_policy += kPolicyDt;
+        policyStep(m, received, t);
+      }
+    }
 
     commands_.send(commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t));
     if (last_send > 0 && t - last_send > longest_gap_) longest_gap_ = t - last_send;
     last_send = t;
     ++writes_;
   }
+}
+
+// 정책을 한 번 돌린다: 명령을 고르고 → 정책 입력을 채우고 → 새 관절 목표를 받는다.
+void Runner::policyStep(const Measured& m, const Received& received, double t) {
+  PolicyInputs in;
+  in.q = m.joints.q;
+  in.dq = m.joints.dq;
+  in.roll = m.joints.roll;
+  in.pitch = m.joints.pitch;
+  in.yaw = m.joints.yaw;
+  in.gyro = m.joints.gyro;
+  in.command = command_source_.choose(received.joystick, received.topics, m.joints.yaw, t);
+  in.ball_x = received.ball_x;
+  in.ball_y = received.ball_y;
+  if (received.ball_time >= 0) in.ball_age_s = t - received.ball_time;
+  in.head_pitch = received.head_pitch;
+  in.head_yaw = received.head_yaw;
+  if (received.head_time >= 0) in.head_age_s = t - received.head_time;
+  in.head_timeout_s = config_.head_timeout_s;
+
+  const double started = now();
+  const auto target = policy_.step(in);
+  const double cost = now() - started;
+  if (target) {
+    commander_.setPolicyTarget(*target);
+  } else {
+    policy_failed_ = true;  // 다음 번 상태 판단에서 힘 없음이 된다
+    ++policy_failures_;
+  }
+
+  // 로그에 쓸 것을 적어 둔다.
+  if (cost > policy_cost_) policy_cost_ = cost;
+  if (last_policy_ > 0 && t - last_policy_ < 1.0) {  // 정책을 새로 시작한 직후의 긴 간격은 세지 않는다
+    ++policy_intervals_;
+    policy_span_ = policy_span_ + (t - last_policy_);
+    if (t - last_policy_ > policy_gap_) policy_gap_ = t - last_policy_;
+  }
+  last_policy_ = t;
+  command_from_ = static_cast<int>(command_source_.source());
+  kicking_ = policy_.kicking();
 }
 
 // 준비 자세 값을 파일에서 다시 읽는다. 힘 없음에 들어올 때마다 부르므로, 값을 고친 뒤 프로그램을 다시 켜지 않아도 된다.
@@ -156,4 +289,39 @@ void Runner::report(double seconds) {
   logLine("관절 명령 %.0f Hz, 가장 긴 간격 %.1f ms", writes / seconds, longest_gap_.exchange(0.0) * 1000);
   if (writes == 0) logLine("주의: 관절 상태(rt/low_state)가 들어오지 않습니다.");
   if (bad > 0) logLine("주의: 잘못된 관절 상태 %d개를 버렸습니다.", bad);
+
+  const int intervals = policy_intervals_.exchange(0);
+  const double span = policy_span_.exchange(0.0), gap = policy_gap_.exchange(0.0), cost = policy_cost_.exchange(0.0);
+  if (intervals > 0 && span > 0) {
+    logLine("정책 %.1f Hz, 가장 긴 간격 %.1f ms, 계산 최대 %.2f ms", intervals / span, gap * 1000, cost * 1000);
+  }
+}
+
+// 제어 스레드가 적어 둔 변화를 로그에 쓴다. run()이 0.05초마다 부른다.
+void Runner::reportChanges() {
+  static int from = 0, failures = 0, falls = 0;
+  static bool kicking = false;
+  static const char* const kFrom[] = {"없음 (0 0 0)", "조이스틱", "토픽"};
+
+  const int now_from = command_from_;
+  if (now_from != from) {
+    logLine("명령: %s", kFrom[std::clamp(now_from, 0, 2)]);
+    from = now_from;
+  }
+  const bool now_kicking = kicking_;
+  if (now_kicking != kicking) {
+    logLine(now_kicking ? "킥 시작" : "킥 끝");
+    kicking = now_kicking;
+  }
+  const int now_failures = policy_failures_;
+  if (now_failures != failures) {
+    logLine("주의: 정책 계산이 실패해 힘을 뺍니다.");
+    failures = now_failures;
+  }
+  const int now_falls = falls_;
+  if (now_falls != falls) {
+    constexpr float kToDeg = 180.f / static_cast<float>(M_PI);
+    logLine("넘어짐: 좌우 %.0f° 앞뒤 %.0f°", fall_roll_.load() * kToDeg, fall_pitch_.load() * kToDeg);
+    falls = now_falls;
+  }
 }
