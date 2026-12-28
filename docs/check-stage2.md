@@ -21,7 +21,7 @@
 ## 1. 새 코드 받기 (로봇에서)
 
 ```bash
-cd ~/Workspace/motion_system && git pull && ./scripts/install.sh
+cd ~/Workspace/Motion-System && git pull && ./scripts/install.sh
 ```
 
 - [ ] `100% tests passed`가 나온다.
@@ -141,5 +141,5 @@ git add config/prepare_pose.txt && git commit -m "준비 자세 값" && git push
 - 로그 파일
 
 ```bash
-scp "booster@<로봇 IP>:Workspace/motion_system/logs/*.log" .
+scp "booster@<로봇 IP>:Workspace/Motion-System/logs/*.log" .
 ```

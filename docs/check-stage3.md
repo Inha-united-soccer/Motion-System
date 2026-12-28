@@ -11,7 +11,7 @@
 ### 1. 새 코드 받기 (로봇에서)
 
 ```bash
-cd ~/Workspace/motion_system && git fetch && git switch stage3-walk && git pull && ./scripts/install.sh
+cd ~/Workspace/Motion-System && git switch main && git pull && ./scripts/install.sh
 ```
 
 - [ ] `100% tests passed, 0 tests failed out of 15`가 나온다.
@@ -123,7 +123,6 @@ find / -name 'libonnxruntime.so*' 2>/dev/null; find / -name onnxruntime_cxx_api.
 
 - 발이 바닥에 닿지 않게 **매단다.** 한 사람은 F1에 손을 둔다.
 - INHA-Player(vision 등)와 `ros2` 명령은 `export ROS_LOCALHOST_ONLY=1`을 친 터미널에서 켠다(3A의 4번).
-- 로봇의 폴더가 `~/Workspace/Motion-System`이면 아래 `cd`를 그 이름으로 바꾼다.
 
 **멈추는 방법** (어느 것이든 힘이 빠진다)
 
@@ -134,7 +133,7 @@ find / -name 'libonnxruntime.so*' 2>/dev/null; find / -name onnxruntime_cxx_api.
 ### 1. 새 코드 받기
 
 ```bash
-cd ~/Workspace/motion_system && git pull && ./scripts/install.sh
+cd ~/Workspace/Motion-System && git pull && ./scripts/install.sh
 ```
 
 - [ ] `ONNX Runtime 라이브러리: /opt/booster/lib/motion/libonnxruntime.so`가 나온다.

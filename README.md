@@ -1,5 +1,7 @@
 # motion_system
 
+**처음 쓰는 사람은 [사용 안내](docs/motion_system_guide.pdf)를 먼저 본다.** 설치, 버튼 사용법, 주의사항이 있다.
+
 Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이다. 3단계까지 들어 있다: F1 길게 → 힘 없음, STAND 2초 → 준비 자세, WALK 2초 → 정책 실행(걷기·킥).
 
 ## 프로그램
@@ -67,13 +69,13 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 로봇에서 코드를 받는다. 처음 한 번만 한다.
 
 ```bash
-cd ~/Workspace && git clone https://github.com/Inha-united-soccer/Motion-System.git motion_system
+cd ~/Workspace && git clone https://github.com/Inha-united-soccer/Motion-System.git
 ```
 
 새 코드를 받을 때마다 아래를 실행한다. 빌드와 시험을 하고(로봇에 있는 ONNX Runtime 라이브러리를 찾아 쓴다. `third_party/onnxruntime/README.md` 참고), 펌웨어가 몸체 버튼을 듣지 못하게 버튼 신호의 이름을 바꾼다. 이름이 이미 바뀌어 있으면 빌드만 한다. 이름을 되돌릴 때는 `./scripts/install.sh -d`를 쓴다.
 
 ```bash
-cd ~/Workspace/motion_system && git pull && ./scripts/install.sh
+cd ~/Workspace/Motion-System && git pull && ./scripts/install.sh
 ```
 
 켠다. 끝내기는 Ctrl+C이다.

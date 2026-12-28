@@ -42,13 +42,13 @@ cat /sys/devices/system/cpu/isolated; ulimit -r
 처음에는 코드를 받는다.
 
 ```bash
-cd ~/Workspace && git clone https://github.com/Inha-united-soccer/Motion-System.git motion_system
+cd ~/Workspace && git clone https://github.com/Inha-united-soccer/Motion-System.git
 ```
 
 그 뒤로는 새 코드만 받는다.
 
 ```bash
-cd ~/Workspace/motion_system && git pull
+cd ~/Workspace/Motion-System && git pull
 ```
 
 받은 뒤에는 `install.sh`를 실행한다. 빌드와 시험을 하고, 4번의 버튼 이름 바꾸기까지 한다. 이름이 이미 바뀌어 있으면 빌드만 하고 끝난다.
@@ -65,7 +65,7 @@ cd ~/Workspace/motion_system && git pull
 
 버튼 이름을 아직 바꾸고 싶지 않으면 `로봇을 매달았거나 눕혔습니까?` 질문에 `yes`가 아닌 것을 입력한다. 빌드는 이미 끝난 상태로 남는다.
 
-## 3. 하나씩 확인 (로봇의 `~/Workspace/motion_system`에서)
+## 3. 하나씩 확인 (로봇의 `~/Workspace/Motion-System`에서)
 
 로봇은 DAMP 상태로 둔다. 여기서 쓰는 `motion_check`는 관절 명령과 모드 변경을 보내지 않는다.
 
@@ -232,5 +232,5 @@ paplay sounds/custom_mode.wav
 - 로그 파일. Mac에서 가져온다.
 
 ```bash
-scp "booster@<로봇 IP>:Workspace/motion_system/logs/*.log" .
+scp "booster@<로봇 IP>:Workspace/Motion-System/logs/*.log" .
 ```
