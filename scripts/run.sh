@@ -17,7 +17,11 @@ topic=$(awk '$1 == "button_topic" {print $2}' config/motion.cfg)
 state=$($tool "$gateway" 2>/dev/null || sudo -n $tool "$gateway" 2>/dev/null || echo unreadable)
 case "$state $topic" in
   "patched rt/button_even2") ;;
-  "unreadable "*) echo "주의: 펌웨어 파일을 읽을 수 없어 버튼 신호 이름을 확인하지 못했습니다. 그대로 시작합니다." ;;
+  "unreadable "*)
+    echo "시작하지 않습니다. 펌웨어 파일을 읽을 수 없어 버튼 신호 이름을 확인하지 못했습니다."
+    echo "  파일: $gateway"
+    exit 1
+    ;;
   *)
     echo "시작하지 않습니다. 펌웨어가 버튼을 듣고 있거나, 버튼 신호 이름이 서로 다릅니다."
     echo "  펌웨어 파일: $state, 우리 설정: $topic"
