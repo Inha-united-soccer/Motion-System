@@ -14,7 +14,7 @@
 cd ~/Workspace/motion_system && git fetch && git switch stage3-walk && git pull && ./scripts/install.sh
 ```
 
-- [ ] `100% tests passed, 0 tests failed out of 14`가 나온다.
+- [ ] `100% tests passed, 0 tests failed out of 15`가 나온다.
 - [ ] `ls build/motion_check`로 파일이 있는지 본다.
 - 컴파일 오류가 나면 출력 전체를 보낸다. 조이스틱과 토픽을 받는 코드는 로봇에서 처음 빌드한다.
 
@@ -138,7 +138,7 @@ cd ~/Workspace/motion_system && git pull && ./scripts/install.sh
 ```
 
 - [ ] `ONNX Runtime 라이브러리: /opt/booster/lib/motion/libonnxruntime.so`가 나온다.
-- [ ] `100% tests passed, 0 tests failed out of 14`가 나온다.
+- [ ] `100% tests passed, 0 tests failed out of 15`가 나온다.
 - 빌드나 연결(link) 오류가 나면 출력 전체를 보낸다. 정책 파일을 읽는 코드는 로봇에서 처음 빌드한다.
 
 ### 2. 정책 파일 (힘 없음)
@@ -194,7 +194,7 @@ cd ~/Workspace/motion_system && git pull && ./scripts/install.sh
 - [ ] 왼쪽 스틱을 앞으로: `명령: 조이스틱`이 나오고 다리가 걷는 동작을 한다. 놓으면 `명령: 없음 (0 0 0)`이 나오고 멈춘다.
 - [ ] 뒤, 왼쪽, 오른쪽, 오른쪽 스틱 좌우(회전)도 본다.
 - [ ] 스틱을 민 채로 조이스틱을 끈다: `명령: 없음 (0 0 0)`이 나오고 멈춘다.
-- [ ] 스틱을 민 채로 조이스틱을 들고 멀리 간다(또는 배터리를 뺀다): 멈추는지 적는다. **계속 걸으면 F1을 누르고 알린다.**
+- [ ] **(3C로 가기 전에 꼭 한다)** 스틱을 민 채로 조이스틱을 들고 멀리 간다(또는 배터리를 뺀다): 멈추는지, 멈출 때까지 몇 초 걸리는지 적는다. **계속 걸으면 F1을 누르고 알린다.** 조이스틱 신호는 값이 바뀔 때만 오기 때문에, 끊긴 것은 펌웨어가 "빠짐"을 알려 줘야만 알 수 있다.
 
 ### 7. 토픽
 
@@ -228,7 +228,7 @@ ros2 topic pub -r 20 /motion_system/kick geometry_msgs/msg/Vector3 "{x: 1.0, y: 
 
 ### 10. STAND와 F1
 
-- [ ] 정책 실행 중 STAND를 누른다: 바로 "custom stand", 준비 자세로 돌아간다.
+- [ ] 정책 실행 중 STAND를 누른다: 바로 "custom stand", 준비 자세로 돌아간다. **STAND는 로봇이 멈춰 서 있을 때 누른다.** 걷는 도중에 누르면 걸음 중간의 자세에서 2초 동안 다리를 펴기 때문에 넘어질 수 있다. 걷는 도중에 급하게 멈출 때는 F1을 쓴다.
 - [ ] 정책 실행 중 F1을 누른다: 바로 비상이다.
 - [ ] 준비 자세에서 로봇을 15° 넘게 기울인 채 WALK 2초: 소리가 나지 않고 그대로이다.
 
@@ -244,6 +244,9 @@ ros2 topic pub -r 20 /motion_system/kick geometry_msgs/msg/Vector3 "{x: 1.0, y: 
 ## 3C. 바닥에서
 
 3B를 모두 통과한 뒤에 한다. 손잡이를 잡고, 주변 2 m를 비운다. 처음에는 매트 위에서 한다.
+
+- **WALK를 누를 때는 스틱을 놓고, 토픽도 끈 상태로 한다.** 입력이 있으면 WALK를 누르고 1초쯤 뒤에 바로 걷기 시작한다.
+- **STAND는 멈춰 서 있을 때 누른다.** 걷는 도중에는 스틱을 놓아 세운 뒤에 누른다.
 
 - [ ] STAND → WALK: 잡아 주지 않아도 서 있다.
 - [ ] 스틱으로 앞, 뒤, 옆, 회전. 놓으면 선다.

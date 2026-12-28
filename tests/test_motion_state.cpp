@@ -77,4 +77,13 @@ int main() {
   { auto m = walking(); Sensors s = ok(); s.pitch = 50 * D; m.update(s, 8.00); m.update(s, 8.03);                           // 넘어진 뒤 다시 걷다가 넘어져도 처음부터 잰다
     m.update(ok(), 10.04); hold(m, B::kStand, 11); m.update(ok(), 13.01); m.onButton(B::kStand, E::kPressUp, 13.2);
     hold(m, B::kWalk, 14); CHECK(m.update(ok(), 16.0) == St::kPolicy); CHECK(m.update(s, 16.01) == St::kPolicy); CHECK(m.update(s, 16.04) == St::kFall); }
+
+  // 검토 M5: 넘어짐은 새로 받은 기울기로만 센다. 관절 상태가 끊긴 동안의 예전 값은 세지 않는다
+  { auto m = walking(); Sensors s = ok(); s.pitch = 50 * D; CHECK(m.update(s, 8.00) == St::kPolicy);
+    s.fresh = false; CHECK(m.update(s, 8.03) == St::kPolicy); CHECK(m.update(ok(), 8.032) == St::kPolicy);
+    s.fresh = true; m.update(s, 8.04); CHECK(m.update(s, 8.07) == St::kFall); }
+  // 검토 M7: 정책 실행 중 STAND의 "누름" 신호를 놓쳐도 "길게 누르는 중" 신호로 멈춘다
+  { auto m = walking(); m.onButton(B::kStand, E::kLongPressStart, 9.5); CHECK(m.update(ok(), 9.51) == St::kPrepare); }
+  { auto m = walking(); m.onButton(B::kStand, E::kLongPressHold, 10); CHECK(m.update(ok(), 10.01) == St::kPrepare);
+    m.onButton(B::kStand, E::kLongPressHold, 10.5); CHECK(m.update(ok(), 10.6) == St::kPrepare); }
 }

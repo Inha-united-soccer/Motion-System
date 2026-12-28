@@ -106,4 +106,12 @@ int main() {
   // start()는 기억을 지운다
   { Fake f; f.out[0] = 0.5f; Policy p = make(f); p.start(); p.step(go(1, 0, 0)); p.step(go(1, 0, 0)); p.start(); p.step(still());
     CHECK(f.seen[ACTION + 180] == 0 && f.seen[GAIT] == 0 && p.arrived() && !p.kicking()); }
+
+  // 검토 M1: 조이스틱 킥이 "다시 눌러야 함"으로 끝난 뒤라도 토픽의 킥은 바로 듣는다
+  { Fake f; Policy p = make(f); p.start(); PolicyInputs in = kick(0.5f, 0); in.command.kick_once = true; p.step(in);
+    in.ball_x = 1.3f; p.step(in); CHECK(!p.kicking());
+    in.command.kick_once = false; in.ball_x = 0.8f; p.step(in); CHECK(p.kicking()); }
+  // 검토 M2: 찰 방향은 -π~π로 맞춰서 넣는다
+  { Fake f; Policy p = make(f); p.start(); p.step(kick(0.8f, 0.1f, 4.71f));
+    CHECK(near(f.seen[GOAL + 2], 4.71f - 6.283185f, 1e-3f) && near(f.seen[GOAL + 1], 0.6f, 1e-3f)); }
 }

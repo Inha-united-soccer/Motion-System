@@ -105,7 +105,7 @@ std::optional<JointCommand> Policy::step(const PolicyInputs& in) {
   float ball_in_x = 0, ball_in_y = 0;
   if (kicking_) {
     // 공에서 찰 방향의 반대로 kKickBehind 떨어진 곳이 목표이다. 킥 중에는 도착하지 않는다. (kick_goal_error)
-    const float theta = in.command.kick_theta;
+    const float theta = wrapToPi(in.command.kick_theta);  // 정책이 배운 범위(-π~π)로 맞춘다
     error = {ball_x - kKickBehind * std::cos(theta), ball_y - kKickBehind * std::sin(theta), theta};
     limitDistance(&error.x, &error.y, kInputLimit);
     ball_in_x = ball_x;
@@ -195,6 +195,7 @@ void Policy::updateKick(const MotionCommand& command, bool ball, float ball_x, f
     kick_allowed_ = true;
     return;
   }
+  if (!command.kick_once) kick_allowed_ = true;  // 토픽의 킥은 "다시 눌러야 함"에 묶이지 않는다
   if (!kicking_ && kick_allowed_ && ball) {
     kicking_ = true;
     ball_was_near_ = false;

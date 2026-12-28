@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <utility>
 #include <vector>
 
@@ -78,7 +79,7 @@ std::unique_ptr<OnnxModel> OnnxModel::load(const std::string& path, int inputs, 
       return nullptr;
     }
     return model;
-  } catch (const Ort::Exception& e) {
+  } catch (const std::exception& e) {  // Ort::Exception도 여기서 잡힌다
     *error = std::string("ONNX 파일을 읽지 못했습니다 (") + e.what() + "): " + path;
     return nullptr;
   }
@@ -93,7 +94,7 @@ bool OnnxModel::run(const float* input, float* output) {
                        &impl_->output_value, 1);
     std::copy(impl_->output.begin(), impl_->output.end(), output);
     return true;
-  } catch (const Ort::Exception&) {
+  } catch (const std::exception&) {  // Ort::Exception도 여기서 잡힌다
     return false;
   }
 }

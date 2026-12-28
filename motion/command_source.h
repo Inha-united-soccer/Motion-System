@@ -32,6 +32,12 @@ class CommandSource {
   // yaw: 지금 몸의 방향(rad). 조이스틱 킥의 방향을 기억하는 데 쓴다.
   MotionCommand choose(const Joystick& joystick, const TopicInput& topics, float yaw, double now);
 
+  // 정책을 새로 켤 때 부른다. 그 전에 누르고 있던 킥 버튼과 그때의 방향은 잊는다.
+  void reset() {
+    kick_was_pressed_ = false;
+    source_ = Source::kNone;
+  }
+
   enum class Source { kNone, kJoystick, kTopic };
   Source source() const { return source_; }  // 방금 choose()가 고른 쪽
 

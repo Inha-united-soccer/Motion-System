@@ -159,8 +159,8 @@ void Runner::controlLoop() {
   MotionState shown = MotionState::kEmergency;
   unsigned long seen = 0;
   double last_state = 0, last_send = 0;
-  bool policy_started = false;  // 이번 정책 실행에서 정책을 시작했다
-  double next_policy = 0;       // 다음에 정책을 돌릴 시각
+  bool policy_started = false;         // 이번 정책 실행에서 정책을 시작했다
+  StepTimer policy_timer(kPolicyDt);   // 정책을 20 ms마다 한 번 돌린다
 
   while (!finished_) {
     Measured m;
@@ -180,6 +180,7 @@ void Runner::controlLoop() {
 
     Sensors sensors;
     sensors.low_state_ok = m.count != 0 && t - last_state < kJointStateLost;
+    sensors.fresh = fresh;
     sensors.mode = t - mode_time_ < kModeTimeout ? mode_.load() : RobotMode::kUnknown;
     // 준비 자세는 방금 받은 각도에서 출발해야 튀지 않는다. 그래서 새 상태를 받은 때에만 STAND를 받아 준다.
     sensors.prepare_ready = fresh && commander_.prepareReady();
@@ -192,8 +193,9 @@ void Runner::controlLoop() {
 
     for (const auto& input : inputs) machine_.onButton(input.button, input.event, input.time);
     const MotionState state = stopping_ ? MotionState::kEmergency : machine_.update(sensors, t);
+    bool reload_prepare = false;
     if (state != shown) {
-      if (state == MotionState::kLimp) loadPrepare();
+      reload_prepare = state == MotionState::kLimp;
       commander_.enter(state, m.joints.q, t);
       indicator_->show(state);
       if (state == MotionState::kFall) {
@@ -213,21 +215,20 @@ void Runner::controlLoop() {
     if (state == MotionState::kPolicy && fresh && commander_.policyRunning(t)) {
       if (!policy_started) {
         policy_.start();
+        command_source_.reset();  // 그 전에 누르고 있던 킥 버튼과 방향은 잊는다
+        policy_timer.start(t);
         policy_started = true;
-        next_policy = t;
       }
-      if (t >= next_policy) {
-        // 한 step 넘게 밀렸으면 밀린 만큼 몰아서 돌리지 않고 지금부터 다시 센다. 몰아서 돌리면 정책의 시계가 빨라진다.
-        if (t - next_policy > kPolicyDt) next_policy = t;
-        next_policy += kPolicyDt;
-        policyStep(m, received, t);
-      }
+      if (policy_timer.due(t)) policyStep(m, received, t);  // 밀려도 몰아서 돌리지 않는다 (motion/step_timer.h)
     }
 
     commands_.send(commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t));
     if (last_send > 0 && t - last_send > longest_gap_) longest_gap_ = t - last_send;
     last_send = t;
     ++writes_;
+
+    // 준비 자세 값은 힘 없는 명령을 먼저 보낸 뒤에 읽는다. 파일을 읽는 동안 앞 상태의 힘이 남아 있지 않게 한다.
+    if (reload_prepare) loadPrepare();
   }
 }
 
@@ -272,7 +273,7 @@ void Runner::policyStep(const Measured& m, const Received& received, double t) {
 }
 
 // 준비 자세 값을 파일에서 다시 읽는다. 힘 없음에 들어올 때마다 부르므로, 값을 고친 뒤 프로그램을 다시 켜지 않아도 된다.
-// 이때는 관절에 힘이 없어서 파일을 읽느라 명령이 잠깐 늦어도 괜찮다.
+// 힘 없는 명령을 보낸 뒤에 부른다. 그래서 파일을 읽느라 다음 명령이 잠깐 늦어도 괜찮다.
 void Runner::loadPrepare() {
   std::string error;
   const auto settings = loadPrepareSettings("config", &error);

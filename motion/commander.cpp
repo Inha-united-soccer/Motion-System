@@ -7,9 +7,13 @@
 #include "motion/policy.h"
 
 void Commander::enter(MotionState state, const JointArray& measured, double now) {
+  const bool from_policy = state_ == MotionState::kPolicy && sent_valid_;
   state_ = state;
+  sent_valid_ = false;
   if (state == MotionState::kPrepare && settings_) {
-    prepare_.start(measured, settings_->pose, now, settings_->duration_s);
+    // 정책 실행 중에 STAND를 누른 경우: 마지막으로 보낸 목표에서 출발한다.
+    // 측정한 각도에서 출발하면 그 순간 목표와 각도가 같아져 힘이 0이 되고, 몸무게를 받치던 다리가 꺼진다.
+    prepare_.start(from_policy ? sent_.q : measured, settings_->pose, now, settings_->duration_s);
   } else if (state == MotionState::kPolicy) {
     policy_since_ = now;
     policy_from_ = measured;
@@ -29,13 +33,16 @@ JointCommand Commander::command(const JointArray& measured, float roll, float pi
       if (!settings_) break;  // 자세 값이 없으면 힘을 주지 않는다
       return prepare_.command(now, std::max(std::fabs(roll), std::fabs(pitch)));
     case MotionState::kPolicy: {
-      if (policyRunning(now)) return policy_target_;
-      // 들어온 순간의 각도에서 정책의 기본 자세까지 고르게 옮긴다. kp와 kd는 정책의 값을 쓴다.
-      // 준비 자세는 다리를 편 자세이고 정책은 무릎을 굽힌 자세에서 시작하기 때문이다.
-      JointCommand command = Policy::startPose();
-      const float s = static_cast<float>(std::clamp((now - policy_since_) / policy_blend_s_, 0.0, 1.0));
-      for (std::size_t i = 0; i < kJointCount; ++i) command.q[i] = policy_from_[i] + (command.q[i] - policy_from_[i]) * s;
-      return command;
+      sent_ = policy_target_;
+      if (!policyRunning(now)) {
+        // 들어온 순간의 각도에서 정책의 기본 자세까지 고르게 옮긴다. kp와 kd는 정책의 값을 쓴다.
+        // 준비 자세는 다리를 편 자세이고 정책은 무릎을 굽힌 자세에서 시작하기 때문이다.
+        sent_ = Policy::startPose();
+        const float s = static_cast<float>(std::clamp((now - policy_since_) / policy_blend_s_, 0.0, 1.0));
+        for (std::size_t i = 0; i < kJointCount; ++i) sent_.q[i] = policy_from_[i] + (sent_.q[i] - policy_from_[i]) * s;
+      }
+      sent_valid_ = true;
+      return sent_;
     }
     case MotionState::kFall:
       return fall_.command(measured, roll, pitch, now);

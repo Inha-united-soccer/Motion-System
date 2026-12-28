@@ -39,4 +39,13 @@ int main() {
     CommandSource s({}); auto c = s.choose(Joystick{}, t, 0, 10); CHECK(c.kick && !c.kick_once && near(c.kick_theta, -0.4f) && c.x == 1);   // 토픽의 킥은 다시 누를 필요가 없다
     t.kick_time = 9.0; CHECK(!s.choose(Joystick{}, t, 0, 10).kick);
     t.kick_time = 9.9; t.kick_theta = NAN; CHECK(!s.choose(Joystick{}, t, 0, 10).kick); }
+
+  // 검토 I1: 정책을 다시 켜면 예전에 누르고 있던 킥과 그 방향은 잊는다
+  { CommandSource s({}); s.choose(joy(0, 0, 0, 0, true), none, 0, 10); s.reset();
+    auto c = s.choose(joy(0, 0, 0, 0, true), none, 2.0f, 20); CHECK(c.kick && near(c.kick_theta, 0)); }
+  // 검토 M9: 말이 안 되게 큰 목표는 버린다 (10 m, 10 rad 초과)
+  { CommandSource s({}); CHECK(s.choose(Joystick{}, goal(3e38f, 3e38f, 0, 9.9), 0, 10).x == 0);
+    CHECK(s.choose(Joystick{}, goal(11, 0, 0, 9.9), 0, 10).x == 0 && s.choose(Joystick{}, goal(0, -11, 0, 9.9), 0, 10).y == 0);
+    CHECK(s.choose(Joystick{}, goal(1, 0, 11, 9.9), 0, 10).x == 0 && s.choose(Joystick{}, goal(9, 0, 0, 9.9), 0, 10).x == 9);
+    TopicInput t; t.kick = true; t.kick_theta = 50; t.kick_time = 9.9; CHECK(!s.choose(Joystick{}, t, 0, 10).kick); }
 }

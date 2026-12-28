@@ -9,6 +9,7 @@ enum class MotionState { kEmergency, kLimp, kPrepare, kPolicy, kFall };  // 비�
 struct Sensors {
   RobotMode mode = RobotMode::kUnknown;
   bool low_state_ok = false;    // 관절 상태가 제때 들어오고 있는지
+  bool fresh = true;            // 이번에 새 관절 상태를 받았다. 아니면 아래 기울기는 예전 값이다
   bool prepare_ready = false;   // 준비 자세 값을 읽어 두었는지. 아니면 STAND를 무시한다
   bool policy_ready = false;    // 정책 파일을 읽어 두었는지. 아니면 WALK를 무시한다
   bool policy_failed = false;   // 정책 계산이 실패했다 (숫자가 아닌 값)
@@ -28,7 +29,7 @@ struct StateSettings {
 //   비상 → 힘 없음          로봇이 CUSTOM 모드가 되면
 //   힘 없음 → 준비 자세     STAND를 hold_s 동안 누르면
 //   준비 자세 → 정책 실행   WALK를 hold_s 동안 누르고, 똑바로 서 있고, 정책 파일을 읽어 두었으면
-//   정책 실행 → 준비 자세   STAND를 누르는 순간
+//   정책 실행 → 준비 자세   STAND를 누르는 순간 (누름 신호를 놓쳐도 "길게 누르는 중" 신호로 멈춘다)
 //   정책 실행 → 넘어짐      기울기가 fall_angle을 넘으면. fall_hold_s 뒤에 힘 없음이 된다
 //   정책 실행 → 힘 없음     정책 계산이 실패하면
 //   어디서든 → 비상         F1을 누르거나, CUSTOM에서 나가거나, 관절 상태가 끊기면

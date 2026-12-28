@@ -16,8 +16,11 @@ void MotionStateMachine::onButton(Button button, ButtonEvent event, double now) 
       wait_mode_change_ = true;
     }
   } else if (button == Button::kStand) {
-    if (state_ == MotionState::kPolicy && event == ButtonEvent::kPressDown) {
-      set(MotionState::kPrepare);  // 정책 실행 중에는 누르는 순간 준비 자세로 돌아간다
+    const bool pressing = event == ButtonEvent::kPressDown || event == ButtonEvent::kLongPressStart ||
+                          event == ButtonEvent::kLongPressHold;
+    if (state_ == MotionState::kPolicy && pressing) {
+      // 정책 실행 중에는 누르는 순간 준비 자세로 돌아간다. "누름" 신호를 놓쳐도 누르고 있다는 신호가 오면 멈춘다.
+      set(MotionState::kPrepare);
     } else {
       stand_.onEvent(event, now);
     }
@@ -53,7 +56,7 @@ MotionState MotionStateMachine::update(const Sensors& sensors, double now) {
     case MotionState::kPolicy:
       if (sensors.policy_failed) {
         set(MotionState::kLimp);
-      } else if (fall_.update(sensors.roll, sensors.pitch, now)) {
+      } else if (sensors.fresh && fall_.update(sensors.roll, sensors.pitch, now)) {  // 예전 기울기는 세지 않는다
         set(MotionState::kFall);
         fall_since_ = now;
       }

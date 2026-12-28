@@ -12,6 +12,7 @@
 #include "motion/indicator.h"
 #include "motion/motion_state.h"
 #include "motion/policy.h"
+#include "motion/step_timer.h"
 #include "robot/buttons.h"
 #include "robot/joint_io.h"
 #include "robot/joystick.h"

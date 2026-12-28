@@ -59,6 +59,9 @@ if(BOOSTER_INCLUDE AND BOOSTER_LIBRARY)
     message(FATAL_ERROR "ONNX Runtime 라이브러리(libonnxruntime.so)를 찾지 못했습니다. "
                         "third_party/onnxruntime/README.md의 세 곳 가운데 하나에 있어야 합니다.")
   endif()
+  if(NOT EXISTS ${ONNXRUNTIME_LIBRARY})
+    message(FATAL_ERROR "ONNX Runtime 라이브러리가 그 자리에 없습니다: ${ONNXRUNTIME_LIBRARY}. build 폴더를 지우고 다시 빌드하세요.")
+  endif()
   message(STATUS "ONNX Runtime 라이브러리: ${ONNXRUNTIME_LIBRARY}")
 
   # 찾은 파일을 build/onnxruntime/에 연결해 두고 그 폴더만 실행 경로에 넣는다.
