@@ -131,9 +131,7 @@ void Runner::controlLoop() {
     }
     if (m.count == 0) continue;  // 관절 각도를 모르는 동안에는 명령을 보내지 않는다
 
-    // 앞뒤와 좌우 가운데 더 많이 기울어진 쪽을 본다.
-    const float tilt = std::max(std::fabs(m.joints.roll), std::fabs(m.joints.pitch));
-    commands_.send(commander_.command(m.joints.q, tilt, t));
+    commands_.send(commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t));
     if (last_send > 0 && t - last_send > longest_gap_) longest_gap_ = t - last_send;
     last_send = t;
     ++writes_;
