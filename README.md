@@ -52,6 +52,12 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on
 ./scripts/deploy.sh booster@<로봇 IP>
 ```
 
+로봇마다 처음 한 번은 펌웨어가 몸체 버튼을 듣지 못하게 한다. 되돌릴 때는 `-d`를 붙인다.
+
+```bash
+./scripts/install.sh
+```
+
 로봇의 `~/Workspace/motion_system`에서 실행한다. 끝내기는 Ctrl+C이다.
 
 ```bash
