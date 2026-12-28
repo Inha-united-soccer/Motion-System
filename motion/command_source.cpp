@@ -6,9 +6,18 @@ namespace {
 
 float wrapToPi(float angle) { return std::remainder(angle, 2.f * static_cast<float>(M_PI)); }
 
-// 토픽으로 온 값이 쓸 만한가. 숫자가 아니거나 말이 안 되게 큰 값(10 m, 10 rad 초과)은 버린다.
-// 아주 큰 값은 계산 도중 숫자가 아닌 값이 되어 정책을 멈추게 한다.
-bool sane(float value) { return std::isfinite(value) && std::fabs(value) <= 10.f; }
+// 값의 크기에는 제한을 두지 않는다. 숫자가 아닌 값(무한대 포함)만 버린다.
+bool usable(float value) { return std::isfinite(value); }
+
+// 3e38 같은 값은 계산 도중 넘쳐서 숫자가 아닌 값이 되고 정책을 멈추게 한다. 그런 값만 방향은 그대로 두고 거리를 줄인다.
+// 정책이 3 m까지만 보므로 걷는 방법은 달라지지 않는다. 경기장 안의 거리는 건드리지 않는다.
+constexpr double kOverflowGuard = 1000.0;  // m
+void guardOverflow(float* x, float* y) {
+  const double distance = std::hypot(static_cast<double>(*x), static_cast<double>(*y));
+  if (distance <= kOverflowGuard) return;
+  *x = static_cast<float>(*x * (kOverflowGuard / distance));
+  *y = static_cast<float>(*y * (kOverflowGuard / distance));
+}
 
 // 최근에 온 값인가. 시각이 지금보다 앞선 값은 믿지 않는다.
 bool fresh(double time, double now, double timeout) { return time >= 0 && now >= time && now - time <= timeout; }
@@ -48,14 +57,15 @@ MotionCommand CommandSource::choose(const Joystick& joystick, const TopicInput& 
   }
 
   // 2. BT 토픽. 목표와 킥은 따로 본다.
-  if (fresh(topics.goal_time, now, settings_.timeout_s) && sane(topics.goal_x) && sane(topics.goal_y) &&
-      sane(topics.goal_theta)) {
+  if (fresh(topics.goal_time, now, settings_.timeout_s) && usable(topics.goal_x) && usable(topics.goal_y) &&
+      usable(topics.goal_theta)) {
     command.x = topics.goal_x;
     command.y = topics.goal_y;
     command.theta = topics.goal_theta;
+    guardOverflow(&command.x, &command.y);
     source_ = Source::kTopic;
   }
-  if (topics.kick && fresh(topics.kick_time, now, settings_.timeout_s) && sane(topics.kick_theta)) {
+  if (topics.kick && fresh(topics.kick_time, now, settings_.timeout_s) && usable(topics.kick_theta)) {
     command.kick = true;
     command.kick_theta = topics.kick_theta;
     source_ = Source::kTopic;

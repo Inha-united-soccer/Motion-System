@@ -50,6 +50,14 @@ int main() {
     CHECK(near(f.seen[GOAL], 0.3f) && near(f.seen[GAIT], 1.5f));
     p.step(go(0.4f, 0, 0)); CHECK(near(f.seen[GOAL], 0.309091f)); }                              // 0.3 + 0.1 × 0.02 / 0.22
   { Fake f; Policy p = make(f); p.start(); p.step(still()); p.step(go(5, 0, 0)); CHECK(near(f.seen[GOAL], 3)); }                 // 3 m까지
+  // 먼 목표도 받는다: 방향은 그대로, 정책에는 3 m로 들어간다
+  { Fake f; Policy p = make(f); p.start(); p.step(still()); p.step(go(12, 0, 0)); CHECK(near(f.seen[GOAL], 3) && !p.arrived()); }
+  { Fake f; Policy p = make(f); p.start(); p.step(still()); CHECK(p.step(go(-600, 800, 40)));
+    CHECK(near(f.seen[GOAL], -1.8f, 1e-3f) && near(f.seen[GOAL + 1], 2.4f, 1e-3f) && std::isfinite(f.seen[GOAL + 2])); }
+  // 각도는 아무리 커도 숫자가 아닌 값을 만들지 않는다 (걷기의 theta, 킥의 찰 방향)
+  { Fake f; Policy p = make(f); p.start(); p.step(still()); CHECK(p.step(go(1, 0, 3e38f)));
+    for (int i = GOAL; i < GOAL + 3; ++i) CHECK(std::isfinite(f.seen[i]) && std::fabs(f.seen[i]) < 4);
+    CHECK(p.step(kick(0.8f, 0, -3e38f))); for (int i = GOAL; i < GOAL + 3; ++i) CHECK(std::isfinite(f.seen[i]) && std::fabs(f.seen[i]) < 4); }
   { Fake f; Policy p = make(f); p.start(); p.step(still()); p.step(go(0, 0, 0.5f)); CHECK(near(f.seen[GOAL + 2], 0.5f) && near(f.seen[GAIT], 1.5f)); }
   { Fake f; Policy p = make(f); p.start(); p.step(still()); p.step(go(0.04f, 0, 0.1f));
     CHECK(p.arrived() && f.seen[GOAL] == 0 && f.seen[GOAL + 2] == 0 && f.seen[GAIT] == 0); }     // 5 cm, 0.12 rad 안이면 도착

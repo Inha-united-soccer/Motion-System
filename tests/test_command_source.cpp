@@ -43,9 +43,15 @@ int main() {
   // 검토 I1: 정책을 다시 켜면 예전에 누르고 있던 킥과 그 방향은 잊는다
   { CommandSource s({}); s.choose(joy(0, 0, 0, 0, true), none, 0, 10); s.reset();
     auto c = s.choose(joy(0, 0, 0, 0, true), none, 2.0f, 20); CHECK(c.kick && near(c.kick_theta, 0)); }
-  // 검토 M9: 말이 안 되게 큰 목표는 버린다 (10 m, 10 rad 초과)
-  { CommandSource s({}); CHECK(s.choose(Joystick{}, goal(3e38f, 3e38f, 0, 9.9), 0, 10).x == 0);
-    CHECK(s.choose(Joystick{}, goal(11, 0, 0, 9.9), 0, 10).x == 0 && s.choose(Joystick{}, goal(0, -11, 0, 9.9), 0, 10).y == 0);
-    CHECK(s.choose(Joystick{}, goal(1, 0, 11, 9.9), 0, 10).x == 0 && s.choose(Joystick{}, goal(9, 0, 0, 9.9), 0, 10).x == 9);
-    TopicInput t; t.kick = true; t.kick_theta = 50; t.kick_time = 9.9; CHECK(!s.choose(Joystick{}, t, 0, 10).kick); }
+  // 값의 크기에는 제한이 없다. 10 m, 10 rad를 넘는 목표와 찰 방향도 그대로 쓴다 (사용자 결정 2026-12-29)
+  { CommandSource s({}); auto c = s.choose(Joystick{}, goal(11, -25, 12, 9.9), 0, 10); CHECK(c.x == 11 && c.y == -25 && c.theta == 12);
+    TopicInput t; t.kick = true; t.kick_theta = 50; t.kick_time = 9.9; c = s.choose(Joystick{}, t, 0, 10); CHECK(c.kick && c.kick_theta == 50); }
+  // 숫자가 아닌 값(무한대 포함)만 버린다
+  { CommandSource s({}); CHECK(s.choose(Joystick{}, goal(INFINITY, 0, 0, 9.9), 0, 10).x == 0);
+    CHECK(s.choose(Joystick{}, goal(1, 0, -INFINITY, 9.9), 0, 10).x == 0);
+    TopicInput t; t.kick = true; t.kick_theta = NAN; t.kick_time = 9.9; CHECK(!s.choose(Joystick{}, t, 0, 10).kick); }
+  // 계산이 넘칠 만큼 큰 값은 방향을 그대로 두고 거리만 줄여서 쓴다 (검토 M9: 3e38이 숫자가 아닌 값을 만들었다)
+  { CommandSource s({}); auto c = s.choose(Joystick{}, goal(3e38f, 3e38f, 0, 9.9), 0, 10);
+    CHECK(std::isfinite(c.x) && c.x > 100 && near(c.x / c.y, 1) && std::isfinite(std::hypot(c.x, c.y) * 4));
+    c = s.choose(Joystick{}, goal(-3e38f, 1e30f, 0, 9.9), 0, 10); CHECK(c.x < -100 && std::fabs(c.y) < 1e-3f); }
 }
