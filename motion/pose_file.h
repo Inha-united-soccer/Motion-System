@@ -14,7 +14,6 @@ std::optional<JointCommand> parsePreparePose(std::istream& in, std::string* erro
 struct PrepareSettings {
   JointCommand pose;        // 목표 각도(rad)와 kp, kd
   double duration_s = 2.0;  // 자세까지 움직이는 시간
-  float gain_scale = 1.0f;  // kp에 곱하는 값 (0~1)
 };
 
 // <config_dir>/prepare_pose.txt와 <config_dir>/motion.cfg를 읽는다.

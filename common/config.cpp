@@ -30,7 +30,6 @@ bool readValue(const std::string& name, std::istream& in, Config* c) {
   if (name == "prepare_time_s") return readNumber(in, 0.5, 10.0, &c->prepare_time_s);
   if (name == "upright_deg") return readNumber(in, 0.f, 45.f, &c->upright_deg);
   if (name == "upright_gyro_dps") return readNumber(in, 0.f, 90.f, &c->upright_gyro_dps);
-  if (name == "gain_scale") return readNumber(in, 0.f, 1.f, &c->gain_scale);
   if (name == "led_limp") return readColor(in, &c->led_limp);
   if (name == "led_prepare") return readColor(in, &c->led_prepare);
   if (name == "led_policy") return readColor(in, &c->led_policy);

@@ -2,6 +2,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <string>
@@ -118,7 +119,9 @@ void Runner::controlLoop() {
     }
     if (m.count == 0) continue;  // 관절 각도를 모르는 동안에는 명령을 보내지 않는다
 
-    commands_.send(commander_.command(m.joints.q, t));
+    // 앞뒤와 좌우 가운데 더 많이 기울어진 쪽을 본다.
+    const float tilt = std::max(std::fabs(m.joints.roll), std::fabs(m.joints.pitch));
+    commands_.send(commander_.command(m.joints.q, tilt, t));
     if (last_send > 0 && t - last_send > longest_gap_) longest_gap_ = t - last_send;
     last_send = t;
     ++writes_;
@@ -131,7 +134,7 @@ void Runner::loadPrepare() {
   std::string error;
   const auto settings = loadPrepareSettings("config", &error);
   if (settings) {
-    logLine("준비 자세를 읽었습니다 (힘 %.0f%%, 이동 %.1f초).", settings->gain_scale * 100, settings->duration_s);
+    logLine("준비 자세를 읽었습니다 (이동 %.1f초).", settings->duration_s);
   } else {
     logLine("주의: 준비 자세를 읽지 못해 STAND가 동작하지 않습니다. %s", error.c_str());
   }

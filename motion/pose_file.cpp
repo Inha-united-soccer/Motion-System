@@ -92,6 +92,5 @@ std::optional<PrepareSettings> loadPrepareSettings(const std::string& config_dir
   PrepareSettings settings;
   settings.pose = *pose;
   settings.duration_s = config->prepare_time_s;
-  settings.gain_scale = config->gain_scale;
   return settings;
 }

@@ -4,9 +4,9 @@
 
 void Commander::enter(MotionState state, const JointArray& measured, double now) {
   preparing_ = state == MotionState::kPrepare && settings_.has_value();
-  if (preparing_) prepare_.start(measured, settings_->pose, now, settings_->duration_s, settings_->gain_scale);
+  if (preparing_) prepare_.start(measured, settings_->pose, now, settings_->duration_s);
 }
 
-JointCommand Commander::command(const JointArray& measured, double now) const {
-  return preparing_ ? prepare_.command(now) : limpCommand(measured);
+JointCommand Commander::command(const JointArray& measured, float tilt, double now) const {
+  return preparing_ ? prepare_.command(now, tilt) : limpCommand(measured);
 }

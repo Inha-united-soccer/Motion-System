@@ -34,14 +34,12 @@ int main() {
   CHECK(!loadPrepareSettings(dir.string(), &e) && e.find("prepare_pose.txt") != std::string::npos);  // 파일이 없음
   write(dir / "prepare_pose.txt", file(" 30 80 4"));
   CHECK(!loadPrepareSettings(dir.string(), &e) && e.find("motion.cfg") != std::string::npos);
-  write(dir / "motion.cfg", "gain_scale 0.3\nprepare_time_s 3\n");
+  write(dir / "motion.cfg", "prepare_time_s 3\n");
   auto s = loadPrepareSettings(dir.string(), &e);
-  CHECK(s && s->gain_scale == 0.3f && s->duration_s == 3.0 && std::fabs(s->pose.q[13] - 0.5236f) < 1e-4f);
-  write(dir / "motion.cfg", "gain_scale 3\n");  // 설정이 잘못됨
+  CHECK(s && s->duration_s == 3.0 && std::fabs(s->pose.q[13] - 0.5236f) < 1e-4f);
+  write(dir / "motion.cfg", "prepare_time_s 99\n");  // 설정이 잘못됨
   CHECK(!loadPrepareSettings(dir.string(), &e) && e.find("motion.cfg") != std::string::npos);
   write(dir / "motion.cfg", "");
-  s = loadPrepareSettings(dir.string(), &e);
-  CHECK(s && s->gain_scale == 0.3f);  // 설정에 힘을 안 적었으면 약한 힘으로
   write(dir / "prepare_pose.txt", file(" 300 80 4"));  // 자세가 잘못됨
   CHECK(!loadPrepareSettings(dir.string(), &e) && e.find("prepare_pose.txt") != std::string::npos);
   std::filesystem::remove_all(dir);
