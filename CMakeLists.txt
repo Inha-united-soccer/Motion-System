@@ -24,6 +24,11 @@ foreach(source ${TEST_SOURCES})
   target_link_libraries(${name} rules)
   add_test(NAME ${name} COMMAND ${name})
 endforeach()
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME test_patch_button_topic
+           COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_patch_button_topic.py)
+endif()
 
 # 여기부터는 로봇에서만 빌드한다.
 find_path(BOOSTER_INCLUDE booster/robot/b1/b1_loco_client.hpp)
