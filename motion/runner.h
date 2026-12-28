@@ -7,13 +7,15 @@
 #include <vector>
 
 #include "common/config.h"
+#include "motion/commander.h"
 #include "motion/indicator.h"
 #include "motion/motion_state.h"
 #include "robot/buttons.h"
 #include "robot/joint_io.h"
 #include "robot/mode.h"
 
-// 모션 프로그램의 본체. 관절 상태를 받을 때마다 상태를 정하고 관절 명령을 한 번 보낸다.
+// 모션 프로그램의 본체. 스레드와 로봇 입출력을 맡는다.
+// 관절 상태를 받을 때마다 상태를 정하고(MotionStateMachine) 그 상태의 관절 명령(Commander)을 한 번 보낸다.
 class Runner {
  public:
   // connectRobot() 뒤에 만든다. 로봇 상태를 받는 스레드는 이때 쓰던 코어(5번)에서 돈다.
@@ -37,9 +39,11 @@ class Runner {
   void onButton(int button, int event);        // 수신 스레드
   void controlLoop();                          // 제어 스레드 (4번 코어)
   void updateMode();
+  void loadPrepare();                          // 제어 스레드
   void report(double seconds);
 
   MotionStateMachine machine_;  // 제어 스레드만 쓴다
+  Commander commander_;         // 제어 스레드만 쓴다
   std::unique_ptr<StateIndicator> indicator_;
 
   std::mutex mutex_;  // measured_와 inputs_를 지킨다

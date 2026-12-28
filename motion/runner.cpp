@@ -4,16 +4,17 @@
 
 #include <chrono>
 #include <cmath>
+#include <string>
 
 #include "common/cpu.h"
 #include "common/log.h"
-#include "motion/limp.h"
 
 namespace {
 
 constexpr float kToRad = static_cast<float>(M_PI) / 180.f;
-constexpr auto kJointStateTimeout = std::chrono::milliseconds(20);  // 관절 상태가 이만큼 안 오면 힘을 뺀다
-constexpr double kModeTimeout = 2.0;                                // 모드를 이만큼 못 읽으면 모르는 것으로 본다
+constexpr auto kTick = std::chrono::milliseconds(20);  // 관절 상태가 안 와도 이 간격으로는 명령을 보낸다
+constexpr double kJointStateLost = 0.1;                // 관절 상태가 이만큼(초) 안 오면 끊긴 것으로 보고 힘을 뺀다
+constexpr double kModeTimeout = 2.0;                   // 모드를 이만큼(초) 못 읽으면 모르는 것으로 본다
 constexpr int kRealtimePriority = 20;
 
 }  // namespace
@@ -82,39 +83,59 @@ void Runner::controlLoop() {
 
   MotionState shown = MotionState::kEmergency;
   unsigned long seen = 0;
-  double last_send = 0;
+  double last_state = 0, last_send = 0;
 
   while (!finished_) {
     Measured m;
     std::vector<ButtonInput> inputs;
     {
       std::unique_lock<std::mutex> lock(mutex_);
-      wake_.wait_for(lock, kJointStateTimeout, [&] { return measured_.count != seen; });
+      wake_.wait_for(lock, kTick, [&] { return measured_.count != seen; });
       m = measured_;
       inputs.swap(inputs_);
     }
+    const double t = now();
+    const bool fresh = m.count != seen;  // 이번에 새 관절 상태를 받았다
+    if (fresh) last_state = t;
+    seen = m.count;
+
     Sensors sensors;
-    sensors.low_state_ok = m.count != seen;
-    sensors.mode = now() - mode_time_ < kModeTimeout ? mode_.load() : RobotMode::kUnknown;
+    sensors.low_state_ok = m.count != 0 && t - last_state < kJointStateLost;
+    sensors.mode = t - mode_time_ < kModeTimeout ? mode_.load() : RobotMode::kUnknown;
+    // 준비 자세는 방금 받은 각도에서 출발해야 튀지 않는다. 그래서 새 상태를 받은 때에만 STAND를 받아 준다.
+    sensors.prepare_ready = fresh && commander_.prepareReady();
     sensors.roll = m.joints.roll;
     sensors.pitch = m.joints.pitch;
     sensors.gyro = m.joints.gyro;
-    seen = m.count;
 
     for (const auto& input : inputs) machine_.onButton(input.button, input.event, input.time);
-    const MotionState state = stopping_ ? MotionState::kEmergency : machine_.update(sensors, now());
+    const MotionState state = stopping_ ? MotionState::kEmergency : machine_.update(sensors, t);
     if (state != shown) {
+      if (state == MotionState::kLimp) loadPrepare();
+      commander_.enter(state, m.joints.q, t);
       indicator_->show(state);
       shown = state;
     }
     if (m.count == 0) continue;  // 관절 각도를 모르는 동안에는 명령을 보내지 않는다
 
-    commands_.send(limpCommand(m.joints.q));  // 1단계: 어떤 상태에서도 힘을 주지 않는다
-    const double t = now();
+    commands_.send(commander_.command(m.joints.q, t));
     if (last_send > 0 && t - last_send > longest_gap_) longest_gap_ = t - last_send;
     last_send = t;
     ++writes_;
   }
+}
+
+// 준비 자세 값을 파일에서 다시 읽는다. 힘 없음에 들어올 때마다 부르므로, 값을 고친 뒤 프로그램을 다시 켜지 않아도 된다.
+// 이때는 관절에 힘이 없어서 파일을 읽느라 명령이 잠깐 늦어도 괜찮다.
+void Runner::loadPrepare() {
+  std::string error;
+  const auto settings = loadPrepareSettings("config", &error);
+  if (settings) {
+    logLine("준비 자세를 읽었습니다 (힘 %.0f%%, 이동 %.1f초).", settings->gain_scale * 100, settings->duration_s);
+  } else {
+    logLine("주의: 준비 자세를 읽지 못해 STAND가 동작하지 않습니다. %s", error.c_str());
+  }
+  commander_.setPrepare(settings);
 }
 
 void Runner::report(double seconds) {
