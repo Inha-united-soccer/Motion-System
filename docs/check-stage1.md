@@ -144,7 +144,7 @@ paplay sounds/custom_mode.wav
 ./scripts/install.sh -d
 ```
 
-- 백업으로 원래대로 되돌린다. 이것도 `booster-daemon`을 잠깐 멈추므로 매달거나 눕힌 뒤에 한다.
+- 바꾼 이름을 원래 이름으로 되돌린다. 백업 파일이 없어도 된다. 이것도 `booster-daemon`을 잠깐 멈추므로 매달거나 눕힌 뒤에 한다.
 - 되돌린 뒤에는 재부팅하고, STAND를 눌러 펌웨어 준비 자세가 되는지 확인한다.
 
 ## 5. F1 길게 → 힘 없음
