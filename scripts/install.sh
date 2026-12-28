@@ -9,9 +9,11 @@ cd "$(dirname "$0")/.."
 
 gateway="${MOTION_GATEWAY_FILE:-/opt/booster/bin/container/device_gateway}"  # 시험할 때만 다른 파일을 쓴다
 tool=(python3 -B scripts/patch_button_topic.py)
+version_file="${MOTION_VERSION_FILE:-/opt/booster/version.txt}"  # 시험할 때만 다른 파일을 쓴다
 
 show_status() {
-  echo "펌웨어 버전:     $(head -1 /opt/booster/version.txt 2>/dev/null || echo '알 수 없음')"
+  # 버전 파일에는 구분선이 섞여 있다. 구분선과 빈 줄을 빼고 앞의 세 줄을 보여 준다.
+  echo "펌웨어 버전:     $(grep -v '^[-=[:space:]]*$' "$version_file" 2>/dev/null | head -3 | tr '\n' ' ' || echo '알 수 없음')"
   echo "booster-daemon:  $(systemctl is-active booster-daemon 2>/dev/null || true)"
   echo "펌웨어 파일:     $(sudo "${tool[@]}" status "$gateway")   (original: 원래 이름, patched: 바꾼 이름)"
   echo "백업 파일:       $(sudo test -f "$gateway.bak" && echo 있음 || echo 없음)"
