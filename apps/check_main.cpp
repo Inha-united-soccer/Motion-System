@@ -2,6 +2,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,7 +18,9 @@
 #include "robot/joints.h"
 #include "robot/joystick.h"
 #include "robot/led.h"
+#include "motion/policy.h"
 #include "robot/mode.h"
+#include "robot/onnx_model.h"
 #include "robot/topics.h"
 
 namespace {
@@ -184,13 +187,49 @@ int checkTopics(const TopicNames& names) {
   }
 }
 
+// 정책 파일을 읽어, 정해진 입력을 넣었을 때의 출력과 계산 시간을 보여 준다. 로봇과 통신하지 않는다.
+// 같은 입력을 scripts/policy_reference.py에 넣은 출력과 비교해 파일이 제대로 변환됐는지 본다.
+int checkPolicy(const std::string& path) {
+  std::string error;
+  const auto model = OnnxModel::load(path, kPolicyInputs, kPolicyOutputs, &error);
+  if (!model) {
+    logLine("%s", error.c_str());
+    return 1;
+  }
+  std::array<float, kPolicyInputs> input;
+  for (int i = 0; i < kPolicyInputs; ++i) input[i] = static_cast<float>(std::sin(0.37 * i));
+  std::array<float, kPolicyOutputs> output{};
+  if (!model->run(input.data(), output.data())) {
+    logLine("계산에 실패했습니다.");
+    return 1;
+  }
+  std::printf("출력 %d개:", kPolicyOutputs);
+  for (float value : output) std::printf(" %.6f", value);
+  std::printf("\n");
+
+  // 제어 스레드와 같은 코어에서 잰다.
+  useCores({kControlCore});
+  constexpr int kRuns = 1000;
+  double total = 0, longest = 0;
+  for (int i = 0; i < kRuns; ++i) {
+    const double start = now();
+    model->run(input.data(), output.data());
+    const double took = now() - start;
+    total += took;
+    longest = std::max(longest, took);
+  }
+  std::printf("계산 평균 %.3f ms, 최대 %.3f ms (%d번, %d번 코어)\n", total / kRuns * 1000, longest * 1000, kRuns, kControlCore);
+  return 0;
+}
+
 int usage() {
   std::puts("사용법 (motion_system 폴더에서):\n"
             "  ./build/motion_check buttons [--topic 신호이름]\n"
             "  ./build/motion_check joints\n"
             "  ./build/motion_check led 빨강 초록 파랑   (0~255)\n"
             "  ./build/motion_check joystick             조이스틱 신호 (이름은 config/topics.cfg)\n"
-            "  ./build/motion_check topics               공, 목표, 킥, 머리 토픽이 들어오는지");
+            "  ./build/motion_check topics               공, 목표, 킥, 머리 토픽이 들어오는지\n"
+            "  ./build/motion_check policy [파일]        정책 파일의 출력과 계산 시간 (기본: motion.cfg의 policy_file)");
   return 1;
 }
 
@@ -201,7 +240,8 @@ int main(int argc, char** argv) {
   const bool buttons = command == "buttons" && (argc == 2 || (argc == 4 && std::string(argv[2]) == "--topic"));
   const bool led = command == "led" && argc == 5;
   const bool joystick = command == "joystick" && argc == 2, topics = command == "topics" && argc == 2;
-  if (!buttons && !led && !joystick && !topics && !(command == "joints" && argc == 2)) return usage();
+  const bool policy = command == "policy" && (argc == 2 || argc == 3);
+  if (!buttons && !led && !joystick && !topics && !policy && !(command == "joints" && argc == 2)) return usage();
 
   int color[3] = {0, 0, 0};
   for (int i = 0; led && i < 3; ++i) {
@@ -212,6 +252,7 @@ int main(int argc, char** argv) {
   }
 
   const Config config = loadConfig();
+  if (policy) return checkPolicy(argc == 3 ? argv[2] : config.policy_file);
   useCores(kOtherCores);
   connectRobot(config.network);
   if (buttons) return checkButtons(argc == 4 ? argv[3] : config.button_topic);

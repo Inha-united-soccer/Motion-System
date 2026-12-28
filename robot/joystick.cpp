@@ -20,7 +20,7 @@ bool readJoystick(const RemoteControllerState& message, Joystick* joystick) {
   if (message.event() == kRemoved) return true;
   const float axes[] = {message.lx(), message.ly(), message.rx(), message.ry()};
   if (!std::all_of(std::begin(axes), std::end(axes), [](float v) { return std::isfinite(v); })) return false;
-  const auto flip = [](float v) { return std::clamp(-v, -1.f, 1.f); };
+  const auto flip = [](float v) { return std::clamp(0.f - v, -1.f, 1.f); };  // 0은 -0이 아니라 0으로 둔다
   joystick->connected = true;
   joystick->move_left = flip(axes[0]);
   joystick->move_forward = flip(axes[1]);
