@@ -15,6 +15,7 @@ add_library(rules STATIC
   guard/guard_logic.cpp guard/command_watch.cpp
   motion/motion_state.cpp motion/hold_detector.cpp motion/limp.cpp
   motion/pose_file.cpp motion/prepare.cpp motion/commander.cpp
+  motion/command_source.cpp
   robot/joints.cpp robot/ball_message.cpp)
 
 enable_testing()
