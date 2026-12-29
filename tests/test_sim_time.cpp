@@ -84,6 +84,42 @@ int main() {
   CHECK(!no_feedback.sample());
   CHECK(failed(no_feedback, start + SimTime::kFirstFeedbackTimeout));
 
+  // 관절 표본을 건너뛰어도 시뮬레이션 시각으로 자세 유지 시간을 잰다.
+  SimTime rise;
+  rise.observe(start);
+  rise.startGetUp(3.0, 0.4);
+  CHECK(rise.getUpDue());
+  rise.getUpResult(true, true);
+  CHECK(!rise.getUpDue() && !rise.getup_done);
+  rise.observe(start + 300'000'000);
+  CHECK(rise.getUpDue());
+  rise.getUpResult(true, false);
+  rise.observe(start + 340'000'000);
+  CHECK(rise.getUpDue());
+  rise.getUpResult(true, true);
+  rise.observe(start + 720'000'000);
+  CHECK(rise.getUpDue());
+  rise.getUpResult(true, true);
+  CHECK(!rise.getup_done);
+  rise.observe(start + 740'000'000);
+  CHECK(rise.getUpDue());
+  rise.getUpResult(true, true);
+  CHECK(rise.getup_done && !rise.getUpExpired());
+  CHECK(rise.getup_steps == 5 && rise.getup_missed == 33 && !rise.getUpDue());
+  CHECK(rise.steps == 0 && rise.missed == 0);
+
+  rise.startGetUp(3.0, 0.4);
+  CHECK(rise.getUpDue() && !rise.getup_done);
+  rise.getUpResult(false, false);
+  CHECK(rise.getup_failed);
+  rise.startGetUp(3.0, 0.4);
+  CHECK(!rise.getup_failed && !rise.getUpExpired());
+  rise.observe(start + 3'740'000'000);
+  CHECK(rise.getUpExpired());
+  CHECK(rise.getup_missed == 33 + 150);
+  rise.observe(start + 3'838'000'000);
+  CHECK(rise.getUpExpired() && !rise.getUpDue() && rise.getup_missed == 33 + 150);
+
   SimTime no_reply;
   no_reply.observe(start);
   no_reply.request();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -67,18 +68,49 @@ class SimTime {
 
   // 20 ms의 정수 눈금에 맞춘다. 빠진 눈금을 세되 한 표본에 한 번만 실행한다.
   void startPolicy() { next_ = clock_; }
-  bool policyDue() {
-    if (clock_ < next_) return false;
-    const auto skip = (clock_ - next_) / kPeriod;
-    missed += skip;
-    next_ += (skip + 1) * kPeriod;
-    ++steps;
+  bool policyDue() { return due(next_, steps, missed); }
+
+  // 일어나기는 걷기와 다른 눈금과 통계를 쓴다. 새 시도에서는 자세 유지 시각도 다시 잰다.
+  void startGetUp(double timeout_s, double hold_s) {
+    getup_next_ = clock_;
+    deadline_ = clock_ + std::llround(timeout_s * 1e9);
+    hold_ns_ = std::llround(hold_s * 1e9);
+    upright_since_ = -1;
+    getup_done = getup_failed = false;
+  }
+  bool getUpDue() { return !getUpExpired() && due(getup_next_, getup_steps, getup_missed); }
+  void getUpResult(bool success, bool upright) {
+    if (!success) getup_failed = true;
+    if (!upright) upright_since_ = -1;
+    else if (upright_since_ < 0) upright_since_ = clock_;
+    getup_done = success && upright_since_ >= 0 && clock_ - upright_since_ >= hold_ns_ && clock_ <= deadline_;
+  }
+  bool getUpExpired() {
+    if (clock_ < deadline_ || getup_done) return false;
+    // 제한 시각에 걸친 표본에서는 추론하지 않는다. 그 직전까지 남은 눈금만 한 번 센다.
+    if (getup_next_ < deadline_) {
+      const auto tail = (deadline_ - 1 - getup_next_) / kPeriod + 1;
+      getup_missed += tail;
+      getup_next_ += tail * kPeriod;
+    }
     return true;
   }
+
   int64_t max_gap = 0;
   uint64_t steps = 0, missed = 0;
+  uint64_t getup_steps = 0, getup_missed = 0;
+  bool getup_done = false, getup_failed = false;
 
  private:
+  bool due(int64_t& next, uint64_t& executed, uint64_t& skipped) {
+    if (clock_ < next) return false;
+    const auto skip = (clock_ - next) / kPeriod;
+    skipped += skip;
+    next += (skip + 1) * kPeriod;
+    ++executed;
+    return true;
+  }
+  int64_t getup_next_ = 0, deadline_ = 0, hold_ns_ = 0, upright_since_ = -1;
   [[noreturn]] void timeout(const char* reason, int64_t from, int64_t limit) const {
     throw std::runtime_error(std::string(reason) + ": sim_ns=" + std::to_string(clock_) +
         " previous_ns=" + std::to_string(from) + " gap_ns=" + std::to_string(clock_ - from) +

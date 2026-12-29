@@ -30,6 +30,10 @@ JointState decode(const booster_interface::msg::LowState& sample) {
 Simulation::Simulation(const Config& config, const TopicNames& names)
     : Node("studio_motion", rclcpp::NodeOptions().enable_rosout(false)), runner_(config) {
   if (!get_parameter("use_sim_time").as_bool()) throw std::runtime_error("Studio motion requires use_sim_time");
+  rcl_interfaces::msg::ParameterDescriptor startup_only;
+  startup_only.read_only = true;
+  runner_.studio_auto_getup_ = declare_parameter<bool>("studio_auto_getup", true, startup_only);
+  RCLCPP_INFO(get_logger(), "studio_auto_getup=%s", runner_.studio_auto_getup_ ? "true" : "false");
   rpc_ = create_client<Rpc>("/booster_rpc_service");
   commands_ = create_publisher<LowCmd>("/joint_ctrl", 1);
   ready_pub_ = create_publisher<Ready>("/studio/motion_ready", 1);
@@ -179,7 +183,8 @@ void Simulation::report(bool ready) {
     const auto& goal = runner_.last_goal_;
     RCLCPP_INFO(get_logger(), "sim_ns=%ld writes=%lu steps=%lu missed=%lu goals=%lu target=%.2f,%.2f,%.2f balls=%lu kick_ticks=%lu",
                 ns, writes_, clock.steps, clock.missed, goals_, goal.x, goal.y, goal.theta, balls_, runner_.kick_ticks_);
-    RCLCPP_INFO(get_logger(), "samples=%lu duplicate_clock=%lu max_gap_ns=%ld", samples_, duplicates_, clock.max_gap);
+    RCLCPP_INFO(get_logger(), "samples=%lu duplicate_clock=%lu max_gap_ns=%ld getup_steps=%lu getup_missed=%lu",
+                samples_, duplicates_, clock.max_gap, clock.getup_steps, clock.getup_missed);
     clock.max_gap = 0;
     next_log_ = ns + 1'000'000'000;
   }

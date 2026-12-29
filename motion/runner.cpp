@@ -254,8 +254,15 @@ std::optional<JointCommand> Runner::controlStep(const Measured& m, const Receive
   sensors.getup_allowed = signal.allowed;
   sensors.getup_pressed = signal.pressed;
   // 이번 시도를 시작한 뒤의 결과만 넘긴다. 앞 시도의 "다 일어남"이 남아 있으면 시작하자마자 걷기로 넘어가 버린다.
+#ifdef INHA_ROS_SIM
+  // Studio 선수의 BT가 허락을 보내기 전까지 넘어져 누운 상태에서만 허락을 대신한다.
+  if (studio_auto_getup_ && shown_ == MotionState::kFallen) sensors.getup_allowed = true;
+  sensors.getup_done = getup_started_ && sim_.getup_done;
+  sensors.getup_failed = getup_started_ && (sim_.getup_failed || sim_.getUpExpired());
+#else
   sensors.getup_done = getup_started_ && getup_.done();
   sensors.getup_failed = getup_started_ && getup_.failed();
+#endif
 
 #ifdef INHA_ROS_SIM
   // 시작 지지대 위에서만 버튼을 대신 누른다. 첫 정책 진입 뒤에는 넘어져도 다시 누르지 않는다.
@@ -302,7 +309,11 @@ std::optional<JointCommand> Runner::controlStep(const Measured& m, const Receive
       ++getup_starts_;
       // 일어나기에 들어온 바로 그 순간에 새 시도를 시작한다. 뒤로 미루면 그 사이에 앞 시도의 목표로 명령이 나간다.
       getup_.start();
+#ifdef INHA_ROS_SIM
+      sim_.startGetUp(config_.getup_timeout_s, config_.getup_done_hold_s);
+#else
       getup_timer_.start(t);
+#endif
       getup_since_ = t;
       getup_started_ = true;
     } else if (state != MotionState::kFall && state != MotionState::kFallen) {
@@ -337,7 +348,13 @@ std::optional<JointCommand> Runner::controlStep(const Measured& m, const Receive
   }
 
   // 일어나기도 20 ms마다 한 번 돌린다. 그 사이에는 같은 목표로, 매번 새로 잰 각도에 맞춰 명령을 다시 만든다(motion/getup).
-  if (state == MotionState::kGetUp && sensors.fresh && getup_timer_.due(t)) getUpStep(m);
+  if (state == MotionState::kGetUp && sensors.fresh) {
+#ifdef INHA_ROS_SIM
+    if (sim_.getUpDue()) getUpStep(m);
+#else
+    if (getup_timer_.due(t)) getUpStep(m);
+#endif
+  }
 
   return commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t);
 }
@@ -394,7 +411,13 @@ void Runner::getUpStep(const Measured& m) {
   in.roll = m.joints.roll;
   in.pitch = m.joints.pitch;
   in.gyro = m.joints.gyro;
+#ifdef INHA_ROS_SIM
+  // 계산 성공 여부만 쓴다. 실행 횟수로 재는 실물의 완료와 실패 판정은 쓰지 않는다.
+  const bool success = getup_.step(in);
+  sim_.getUpResult(success, getup_.upright());
+#else
   getup_.step(in);
+#endif
 }
 
 // 준비 자세 값을 파일에서 다시 읽는다. 힘 없음에 들어올 때마다 부르므로, 값을 고친 뒤 프로그램을 다시 켜지 않아도 된다.

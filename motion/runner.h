@@ -35,6 +35,7 @@ class Runner {
 #ifdef INHA_ROS_SIM
   explicit Runner(const Config& config);
   friend class Simulation;
+  friend struct StudioGetUpTest;
 #else
   // connectRobot() 뒤에 만든다. 로봇 상태를 받는 스레드는 이때 쓰던 코어(5번)에서 돈다.
   Runner(const Config& config, const TopicNames& topics);
@@ -93,17 +94,18 @@ class Runner {
   std::unique_ptr<OnnxModel> getup_model_;  // 일어나기 정책 파일. 읽지 못했으면 비어 있고 넘어진 뒤 일어나지 않는다
   GetUp getup_;                   // 제어 스레드만 쓴다
   bool getup_started_ = false;
-  StepTimer getup_timer_{kGetUpDt};
   double getup_since_ = 0;
   MotionState shown_ = MotionState::kEmergency;
   bool policy_started_ = false;
 #ifdef INHA_ROS_SIM
   SimTime sim_;
+  bool studio_auto_getup_ = true;
   MotionCommand last_goal_;
   unsigned long kick_ticks_ = 0;
   bool startup_ = true;
 #else
   StepTimer policy_timer_{kPolicyDt};
+  StepTimer getup_timer_{kGetUpDt};
   std::unique_ptr<StateIndicator> indicator_;
 
   std::mutex mutex_;  // measured_, inputs_, received_를 지킨다

@@ -53,6 +53,7 @@ class GetUp {
   // 첫 step 전에는 측정각을 그대로 보낸다(힘 0, 감쇠만).
   JointCommand command(const JointArray& measured) const;
 
+  bool upright() const { return good_steps_ > 0; }  // 마지막으로 잰 기울기와 다리가 허용 범위 안이다
   bool done() const { return done_; }      // 다 일어났다. 이때 걷기 정책으로 넘긴다
   bool failed() const { return failed_; }  // 시간 안에 못 일어났거나 계산이 실패했다
 
