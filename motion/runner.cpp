@@ -7,16 +7,20 @@
 #include <cmath>
 #include <string>
 
+#ifndef INHA_ROS_SIM
 #include "common/cpu.h"
+#endif
 #include "common/log.h"
 
 namespace {
 
 constexpr float kToRad = static_cast<float>(M_PI) / 180.f;
+#ifndef INHA_ROS_SIM
 constexpr auto kTick = std::chrono::milliseconds(20);  // 관절 상태가 안 와도 이 간격으로는 명령을 보낸다
 constexpr double kJointStateLost = 0.1;                // 관절 상태가 이만큼(초) 안 오면 끊긴 것으로 보고 힘을 뺀다
 constexpr double kModeTimeout = 2.0;                   // 모드를 이만큼(초) 못 읽으면 모르는 것으로 본다
 constexpr int kRealtimePriority = 20;
+#endif
 
 // 설정 파일의 값을 상태 규칙이 쓰는 단위(rad, 초)로 옮긴다.
 StateSettings stateSettings(const Config& config) {
@@ -45,6 +49,31 @@ CommandSettings commandSettings(const Config& config) {
 
 }  // namespace
 
+void Runner::initializePolicy() {
+  commander_.setPolicyBlend(config_.policy_blend_s);
+
+  // 정책 파일은 여기서 한 번 읽는다. 읽지 못해도 계속 켜 두고, WALK만 듣지 않는다.
+  std::string error;
+  model_ = OnnxModel::load(config_.policy_file, kPolicyInputs, kPolicyOutputs, &error);
+  if (model_) {
+    logLine("정책 파일을 읽었습니다: %s", config_.policy_file.c_str());
+  } else {
+    logLine("주의: 정책 파일을 읽지 못해 WALK가 동작하지 않습니다. %s", error.c_str());
+  }
+}
+
+#ifdef INHA_ROS_SIM
+Runner::Runner(const Config& config)
+    : config_(config),
+      machine_(stateSettings(config)),
+      command_source_(commandSettings(config)),
+      policy_([this](const float* input, float* output) { return model_ && model_->run(input, output); }) {
+  initializePolicy();
+  if (!model_) throw std::runtime_error("Cannot load the simulated walk_kick model");
+  loadPrepare();
+  if (!commander_.prepareReady()) throw std::runtime_error("Missing simulated prepare pose");
+}
+#else
 Runner::Runner(const Config& config, const TopicNames& topics)
     : config_(config),
       machine_(stateSettings(config)),
@@ -54,16 +83,7 @@ Runner::Runner(const Config& config, const TopicNames& topics)
       buttons_(config.button_topic, [this](int button, int event) { onButton(button, event); }) {
   // 여기까지 만들어진 수신 스레드(관절 상태, 버튼)는 5번 코어를 쓴다. 이제부터 만드는 것은 0~3번을 쓴다.
   useCores(kOtherCores);
-  commander_.setPolicyBlend(config.policy_blend_s);
-
-  // 정책 파일은 여기서 한 번 읽는다. 읽지 못해도 계속 켜 두고, WALK만 듣지 않는다.
-  std::string error;
-  model_ = OnnxModel::load(config.policy_file, kPolicyInputs, kPolicyOutputs, &error);
-  if (model_) {
-    logLine("정책 파일을 읽었습니다: %s", config.policy_file.c_str());
-  } else {
-    logLine("주의: 정책 파일을 읽지 못해 WALK가 동작하지 않습니다. %s", error.c_str());
-  }
+  initializePolicy();
 
   // 조이스틱과 토픽. 받은 값과 시각만 적어 두고, 제어 스레드가 깨어날 때 가져간다.
   joystick_ = std::make_unique<JoystickListener>(topics.joystick, [this](const Joystick& joystick) {
@@ -151,11 +171,8 @@ void Runner::controlLoop() {
   useCores({kControlCore});
   useRealtimePriority(kRealtimePriority);
 
-  MotionState shown = MotionState::kEmergency;
   unsigned long seen = 0;
   double last_state = 0, last_send = 0;
-  bool policy_started = false;         // 이번 정책 실행에서 정책을 시작했다
-  StepTimer policy_timer(kPolicyDt);   // 정책을 20 ms마다 한 번 돌린다
 
   while (!finished_) {
     Measured m;
@@ -177,54 +194,84 @@ void Runner::controlLoop() {
     sensors.low_state_ok = m.count != 0 && t - last_state < kJointStateLost;
     sensors.fresh = fresh;
     sensors.mode = t - mode_time_ < kModeTimeout ? mode_.load() : RobotMode::kUnknown;
-    // 준비 자세는 방금 받은 각도에서 출발해야 튀지 않는다. 그래서 새 상태를 받은 때에만 STAND를 받아 준다.
-    sensors.prepare_ready = fresh && commander_.prepareReady();
-    sensors.policy_ready = model_ != nullptr;
-    sensors.policy_failed = policy_failed_;
-    policy_failed_ = false;
-    sensors.roll = m.joints.roll;
-    sensors.pitch = m.joints.pitch;
-    sensors.gyro = m.joints.gyro;
-
     for (const auto& input : inputs) machine_.onButton(input.button, input.event, input.time);
-    const MotionState state = stopping_ ? MotionState::kEmergency : machine_.update(sensors, t);
-    bool reload_prepare = false;
-    if (state != shown) {
-      reload_prepare = state == MotionState::kLimp;
-      commander_.enter(state, m.joints.q, t);
-      indicator_->show(state);
-      if (state == MotionState::kFall) {
-        fall_roll_ = m.joints.roll;
-        fall_pitch_ = m.joints.pitch;
-        ++falls_;
-      }
-      policy_started = false;
-      command_from_ = 0;
-      kicking_ = false;
-      shown = state;
-    }
-    if (m.count == 0) continue;  // 관절 각도를 모르는 동안에는 명령을 보내지 않는다
-
-    // 정책은 20 ms마다 한 번 돌린다(50 Hz). 그 사이에는 같은 목표를 500 Hz로 다시 보낸다.
-    // 새 관절 상태를 받은 때에만 돌리므로, 관절 상태가 끊긴 동안에는 돌지 않는다.
-    if (state == MotionState::kPolicy && fresh && commander_.policyRunning(t)) {
-      if (!policy_started) {
-        policy_.start();
-        command_source_.reset();  // 그 전에 누르고 있던 킥 버튼과 방향은 잊는다
-        policy_timer.start(t);
-        policy_started = true;
-      }
-      if (policy_timer.due(t)) policyStep(m, received, t);  // 밀려도 몰아서 돌리지 않는다 (motion/step_timer.h)
-    }
-
-    commands_.send(commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t));
+    const auto previous = shown_;
+    const auto command = controlStep(m, received, sensors, t);
+    if (!command) continue;
+    commands_.send(*command);
     if (last_send > 0 && t - last_send > longest_gap_) longest_gap_ = t - last_send;
     last_send = t;
     ++writes_;
 
     // 준비 자세 값은 힘 없는 명령을 먼저 보낸 뒤에 읽는다. 파일을 읽는 동안 앞 상태의 힘이 남아 있지 않게 한다.
-    if (reload_prepare) loadPrepare();
+    if (previous != shown_ && shown_ == MotionState::kLimp) loadPrepare();
   }
+}
+
+#endif
+
+// 실물은 수신 스레드의 스냅샷으로, 가상 로봇은 /clock이 전진한 새 표본으로 여기 들어온다.
+std::optional<JointCommand> Runner::controlStep(const Measured& m, const Received& received, Sensors sensors, double t) {
+  // 준비 자세는 방금 받은 각도에서 출발해야 튀지 않는다. 그래서 새 상태를 받은 때에만 STAND를 받아 준다.
+  sensors.prepare_ready = sensors.fresh && commander_.prepareReady();
+  sensors.policy_ready = model_ != nullptr;
+  sensors.policy_failed = policy_failed_;
+  policy_failed_ = false;
+  sensors.roll = m.joints.roll;
+  sensors.pitch = m.joints.pitch;
+  sensors.gyro = m.joints.gyro;
+
+#ifdef INHA_ROS_SIM
+  // 시작 지지대 위에서만 버튼을 대신 누른다. 첫 정책 진입 뒤에는 넘어져도 다시 누르지 않는다.
+  if (startup_ && (shown_ == MotionState::kLimp || shown_ == MotionState::kPrepare))
+    machine_.onButton(shown_ == MotionState::kLimp ? Button::kStand : Button::kWalk, ButtonEvent::kLongPressHold, t);
+  const auto state = machine_.update(sensors, t);
+#else
+  const MotionState state = stopping_ ? MotionState::kEmergency : machine_.update(sensors, t);
+#endif
+  if (state != shown_) {
+    commander_.enter(state, m.joints.q, t);
+#ifdef INHA_ROS_SIM
+    if (state == MotionState::kPolicy) startup_ = false;
+    if (startup_ && (state == MotionState::kLimp || state == MotionState::kPrepare)) {
+      machine_.onButton(state == MotionState::kLimp ? Button::kStand : Button::kWalk, ButtonEvent::kPressDown, t);
+    }
+#else
+    indicator_->show(state);
+#endif
+    if (state == MotionState::kFall) {
+      fall_roll_ = m.joints.roll;
+      fall_pitch_ = m.joints.pitch;
+      ++falls_;
+    }
+    policy_started_ = false;
+    command_from_ = 0;
+    kicking_ = false;
+    shown_ = state;
+  }
+  if (m.count == 0) return std::nullopt;  // 관절 각도를 모르는 동안에는 명령을 보내지 않는다
+
+  // 정책은 20 ms마다 한 번 돌린다(50 Hz). 그 사이에는 같은 목표를 500 Hz로 다시 보낸다.
+  // 새 관절 상태를 받은 때에만 돌리므로, 관절 상태가 끊긴 동안에는 돌지 않는다.
+  if (state == MotionState::kPolicy && sensors.fresh && commander_.policyRunning(t)) {
+    if (!policy_started_) {
+      policy_.start();
+      command_source_.reset();  // 그 전에 누르고 있던 킥 버튼과 방향은 잊는다
+#ifdef INHA_ROS_SIM
+      sim_.startPolicy();
+#else
+      policy_timer_.start(t);
+#endif
+      policy_started_ = true;
+    }
+#ifdef INHA_ROS_SIM
+    const bool due = sim_.policyDue();
+#else
+    const bool due = policy_timer_.due(t);
+#endif
+    if (due) policyStep(m, received, t);  // 밀려도 몰아서 돌리지 않는다 (motion/step_timer.h)
+  }
+  return commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t);
 }
 
 // 정책을 한 번 돌린다: 명령을 고르고 → 정책 입력을 채우고 → 새 관절 목표를 받는다.
@@ -237,6 +284,10 @@ void Runner::policyStep(const Measured& m, const Received& received, double t) {
   in.yaw = m.joints.yaw;
   in.gyro = m.joints.gyro;
   in.command = command_source_.choose(received.joystick, received.topics, m.joints.yaw, t);
+#ifdef INHA_ROS_SIM
+  last_goal_ = in.command;
+  if (in.command.kick) ++kick_ticks_;
+#endif
   in.ball_x = received.ball_x;
   in.ball_y = received.ball_y;
   if (received.ball_time >= 0) in.ball_age_s = t - received.ball_time;
@@ -280,6 +331,7 @@ void Runner::loadPrepare() {
   commander_.setPrepare(settings);
 }
 
+#ifndef INHA_ROS_SIM
 void Runner::report(double seconds) {
   const int writes = writes_.exchange(0), bad = bad_states_.exchange(0);
   logLine("관절 명령 %.0f Hz, 가장 긴 간격 %.1f ms", writes / seconds, longest_gap_.exchange(0.0) * 1000);
@@ -321,3 +373,4 @@ void Runner::reportChanges() {
     falls = now_falls;
   }
 }
+#endif
