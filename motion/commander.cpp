@@ -48,6 +48,8 @@ JointCommand Commander::command(const JointArray& measured, float roll, float pi
       return fall_.command(measured, roll, pitch, now);
     case MotionState::kEmergency:
     case MotionState::kLimp:
+    case MotionState::kFallen:
+    case MotionState::kGetUp:
       break;
   }
   return limpCommand(measured);

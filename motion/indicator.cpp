@@ -70,6 +70,9 @@ void StateIndicator::apply(MotionState state) {
       logLine("상태: 넘어짐");
       answer = led_.setColor(config_.led_limp);  // 힘 없음과 같은 색. 음성은 없다
       break;
+    case MotionState::kFallen:
+    case MotionState::kGetUp:
+      break;
   }
   if (answer != 0) logLine("주의: LED 요청 실패 (응답 %d)", answer);
 }

@@ -16,6 +16,15 @@ static MotionStateMachine prepared() {  // 준비 자세
 static MotionStateMachine walking() {   // 정책 실행
   auto m = prepared(); hold(m, B::kWalk, 5); m.update(ok(), 7.0); m.onButton(B::kWalk, E::kPressUp, 7.2); return m;
 }
+// ---- 넘어진 뒤 일어나기 ----
+static Sensors lying() { Sensors s = ok(); s.pitch = 90 * D; s.getup_ready = true; return s; }       // 엎드려서 멈춰 있다
+static Sensors allowed() { Sensors s = lying(); s.getup_allowed = true; return s; }                  // BT가 일어나도 된다고 한다
+static MotionStateMachine fallen() {  // 정책 실행 중 넘어져 2초가 지났다. 넘어져 누움. 지금은 10.04초
+  auto m = walking(); m.update(lying(), 8.00); m.update(lying(), 8.03); m.update(lying(), 10.04); return m;
+}
+static MotionStateMachine rising() { auto m = fallen(); m.update(allowed(), 10.1); return m; }      // 일어나기 (첫 번째 시도)
+// 일어나기가 실패해 다시 넘어져 누움이 될 때까지. t에 실패하고 t + 2.01에 넘어져 누움이 된다
+static void fail(MotionStateMachine& m, double t) { Sensors s = lying(); s.getup_failed = true; m.update(s, t); m.update(lying(), t + 2.01); }
 int main() {
   { MotionStateMachine m{StateSettings{}}; CHECK(m.update(ok(), 0) == St::kEmergency);  // CUSTOM에 남은 채로 다시 켜졌으면 DAMP를 기다린다
     m.update(damping(), 1); CHECK(m.update(ok(), 2) == St::kLimp); }
@@ -63,20 +72,23 @@ int main() {
     m.onButton(B::kStand, E::kPressUp, 8.2); CHECK(m.update(ok(), 9) == St::kPrepare); }                                    // STAND를 누르면 바로 준비 자세
   { auto m = walking(); Sensors s = ok(); s.pitch = 50 * D;
     CHECK(m.update(s, 8.00) == St::kPolicy); CHECK(m.update(s, 8.03) == St::kFall);                                         // 45°를 넘은 채 20 ms
-    CHECK(m.update(ok(), 9.9) == St::kFall); CHECK(m.update(ok(), 10.04) == St::kLimp);                                     // 2초 뒤 힘 없음
-    hold(m, B::kStand, 11); CHECK(m.update(ok(), 13.01) == St::kPrepare); }                                                 // 일으켜 세운 뒤 STAND부터 다시 한다
+    CHECK(m.update(ok(), 9.9) == St::kFall); CHECK(m.update(ok(), 10.04) == St::kFallen);                                   // 2초 뒤 넘어져 누움
+    CHECK(m.update(ok(), 10.05) == St::kFallen); CHECK(m.update(ok(), 11.0) == St::kFallen); CHECK(m.update(ok(), 11.06) == St::kLimp);   // 사람이 일으켜 세워 1초 지나면 힘 없음
+    hold(m, B::kStand, 12); CHECK(m.update(ok(), 14.01) == St::kPrepare); }                                                 // 그 뒤 STAND부터 다시 한다
   { auto m = walking(); Sensors s = ok(); s.roll = -50 * D; m.update(s, 8.00); CHECK(m.update(s, 8.03) == St::kFall);
     m.onButton(B::kStand, E::kPressDown, 8.1); m.onButton(B::kWalk, E::kPressDown, 8.1); CHECK(m.update(s, 8.2) == St::kFall);   // 넘어진 동안에는 STAND도 WALK도 듣지 않는다
     m.onButton(B::kF1, E::kPressDown, 9.95); CHECK(m.update(s, 9.96) == St::kEmergency); }                                  // F1은 언제나 듣는다
-  { auto m = prepared(); Sensors s = ok(); s.roll = 50 * D; m.update(s, 4.0); CHECK(m.update(s, 4.5) == St::kPrepare); }    // 준비 자세에서는 넘어짐을 보지 않는다
+  { auto m = prepared(); Sensors s = ok(); s.roll = 50 * D; CHECK(m.update(s, 4.0) == St::kPrepare); CHECK(m.update(s, 4.03) == St::kFall);   // 준비 자세에서도 넘어짐을 본다
+    CHECK(m.update(s, 6.0) == St::kFall); CHECK(m.update(s, 6.04) == St::kFallen); }
+  { auto m = prepared(); Sensors s = ok(); s.roll = 44 * D; m.update(s, 4.0); CHECK(m.update(s, 5.0) == St::kPrepare); }    // 45° 안쪽이면 준비 자세 그대로
   { auto m = walking(); Sensors s = ok(); s.policy_failed = true; CHECK(m.update(s, 8) == St::kLimp); }                     // 정책 계산이 실패하면 힘을 뺀다
   { auto m = walking(); m.onButton(B::kF1, E::kPressDown, 8); CHECK(m.update(ok(), 8.01) == St::kEmergency); }
   { auto m = walking(); CHECK(m.update(damping(), 8) == St::kEmergency); }
   { auto m = walking(); Sensors s = ok(); s.low_state_ok = false; CHECK(m.update(s, 8) == St::kEmergency); }
   { auto m = walking(); Sensors s = ok(); s.pitch = 50 * D; m.update(s, 8.00); m.update(ok(), 8.01); CHECK(m.update(s, 8.02) == St::kPolicy); }   // 한 번 튄 기울기
   { auto m = walking(); Sensors s = ok(); s.pitch = 50 * D; m.update(s, 8.00); m.update(s, 8.03);                           // 넘어진 뒤 다시 걷다가 넘어져도 처음부터 잰다
-    m.update(ok(), 10.04); hold(m, B::kStand, 11); m.update(ok(), 13.01); m.onButton(B::kStand, E::kPressUp, 13.2);
-    hold(m, B::kWalk, 14); CHECK(m.update(ok(), 16.0) == St::kPolicy); CHECK(m.update(s, 16.01) == St::kPolicy); CHECK(m.update(s, 16.04) == St::kFall); }
+    m.update(ok(), 10.04); m.update(ok(), 10.05); CHECK(m.update(ok(), 11.06) == St::kLimp); hold(m, B::kStand, 12); m.update(ok(), 14.01); m.onButton(B::kStand, E::kPressUp, 14.2);
+    hold(m, B::kWalk, 15); CHECK(m.update(ok(), 17.0) == St::kPolicy); CHECK(m.update(s, 17.01) == St::kPolicy); CHECK(m.update(s, 17.04) == St::kFall); }
 
   // 검토 M5: 넘어짐은 새로 받은 기울기로만 센다. 관절 상태가 끊긴 동안의 예전 값은 세지 않는다
   { auto m = walking(); Sensors s = ok(); s.pitch = 50 * D; CHECK(m.update(s, 8.00) == St::kPolicy);
@@ -86,4 +98,80 @@ int main() {
   { auto m = walking(); m.onButton(B::kStand, E::kLongPressStart, 9.5); CHECK(m.update(ok(), 9.51) == St::kPrepare); }
   { auto m = walking(); m.onButton(B::kStand, E::kLongPressHold, 10); CHECK(m.update(ok(), 10.01) == St::kPrepare);
     m.onButton(B::kStand, E::kLongPressHold, 10.5); CHECK(m.update(ok(), 10.6) == St::kPrepare); }
+  // ---- 넘어진 뒤 일어나기 (엮는 규칙) ----
+  //  1. 정책 실행에서 넘어지면 2초 뒤 넘어져 누움이다
+  { auto m = fallen(); CHECK(m.state() == St::kFallen); }
+  //  3. 신호가 없으면 계속 누워 있다
+  { auto m = fallen(); CHECK(m.update(lying(), 11) == St::kFallen); CHECK(m.update(lying(), 60) == St::kFallen); }
+  //  4. BT의 허락이 있고, 누워서 멈춰 있고, 정책 파일이 있으면 일어나기를 시작한다
+  { auto m = fallen(); CHECK(m.update(allowed(), 10.1) == St::kGetUp); }
+  //  5. 조이스틱 rb를 누른 순간에도 시작한다
+  { auto m = fallen(); Sensors s = lying(); s.getup_pressed = true; CHECK(m.update(s, 10.1) == St::kGetUp); }
+  //  6. 몸이 아직 움직이면 시작하지 않는다. 멈추면 시작한다
+  { auto m = fallen(); Sensors s = allowed(); s.gyro = {0, 20 * D, 0}; CHECK(m.update(s, 10.1) == St::kFallen);
+    s.gyro = {0, 0, -16 * D}; CHECK(m.update(s, 10.2) == St::kFallen);
+    s.gyro = {14 * D, 14 * D, 14 * D}; CHECK(m.update(s, 10.3) == St::kGetUp); }
+  //  7. 일어나기 정책 파일이 없으면 신호가 있어도 누워 있다
+  { auto m = fallen(); Sensors s = allowed(); s.getup_ready = false; s.getup_pressed = true; CHECK(m.update(s, 10.1) == St::kFallen); }
+  //  8. 일어나기를 시작한 뒤에는 신호가 꺼져도 계속한다. STAND와 WALK도 듣지 않는다
+  { auto m = rising(); CHECK(m.update(lying(), 10.2) == St::kGetUp); CHECK(m.update(lying(), 12) == St::kGetUp);
+    hold(m, B::kStand, 12); CHECK(m.update(lying(), 14.1) == St::kGetUp); hold(m, B::kWalk, 14.2); CHECK(m.update(ok(), 16.3) == St::kGetUp); }
+  //  9. 다 일어나면 걷기 정책으로 간다. 걷기 정책 파일이 없으면 힘 없음이다
+  { auto m = rising(); Sensors s = ok(); s.getup_done = true; CHECK(m.update(s, 12) == St::kPolicy); }
+  { auto m = rising(); Sensors s = ok(); s.getup_done = true; s.policy_ready = false; CHECK(m.update(s, 12) == St::kLimp); }
+  // 10. 실패하면 힘을 빼고(넘어짐) 2초 뒤 다시 누운 상태가 된다. 세 번 실패하면 힘 없음이다
+  { auto m = rising(); Sensors s = lying(); s.getup_failed = true; CHECK(m.update(s, 13.1) == St::kFall);
+    CHECK(m.update(allowed(), 15.0) == St::kFall); CHECK(m.update(allowed(), 15.11) == St::kFallen);
+    CHECK(m.update(allowed(), 15.2) == St::kGetUp);                                   // 두 번째 시도
+    fail(m, 18.2); CHECK(m.state() == St::kFallen); CHECK(m.update(allowed(), 20.3) == St::kGetUp);   // 세 번째 시도
+    fail(m, 23.3); CHECK(m.state() == St::kFallen);
+    CHECK(m.update(allowed(), 25.4) == St::kLimp);                                    // 네 번째는 하지 않는다
+    CHECK(m.update(allowed(), 30) == St::kLimp); }
+  // 11. 일어나는 도중 F1 → 비상
+  { auto m = rising(); m.onButton(B::kF1, E::kPressDown, 11); CHECK(m.update(lying(), 11.01) == St::kEmergency); }
+  // 12. (검토할 것 2) 일어나는 도중 관절 상태가 끊기면 비상이고, 돌아오면 힘 없음이다. 넘어져 누움으로 돌아가지 않는다
+  { auto m = rising(); Sensors s = lying(); s.low_state_ok = false; CHECK(m.update(s, 11) == St::kEmergency);
+    CHECK(m.update(allowed(), 11.2) == St::kLimp); CHECK(m.update(allowed(), 20) == St::kLimp);   // 누워 있고 신호가 있어도 그대로
+    // 그 뒤 다시 걷다가 넘어지면 세 번을 새로 센다
+    hold(m, B::kStand, 21); m.update(ok(), 23.01); m.onButton(B::kStand, E::kPressUp, 23.2);
+    hold(m, B::kWalk, 24); CHECK(m.update(ok(), 26.0) == St::kPolicy); m.onButton(B::kWalk, E::kPressUp, 26.2);
+    m.update(lying(), 27.00); m.update(lying(), 27.03); CHECK(m.update(lying(), 29.04) == St::kFallen);
+    CHECK(m.update(allowed(), 29.1) == St::kGetUp); fail(m, 32); CHECK(m.update(allowed(), 34.1) == St::kGetUp);
+    fail(m, 37); CHECK(m.update(allowed(), 39.1) == St::kGetUp); fail(m, 42); CHECK(m.update(allowed(), 44.1) == St::kLimp); }
+  // 13. 누운 로봇을 사람이 일으켜 세워 1초가 지나면 힘 없음이다. 서 있는 로봇에는 일어나기를 시작하지 않는다
+  { auto m = fallen(); Sensors up = ok(); up.pitch = 10 * D; up.getup_ready = true; up.getup_allowed = true; up.getup_pressed = true;
+    CHECK(m.update(up, 10.1) == St::kFallen); CHECK(m.update(up, 11.0) == St::kFallen); CHECK(m.update(up, 11.11) == St::kLimp); }
+  { auto m = fallen(); Sensors up = ok(); up.getup_ready = true;
+    m.update(up, 10.1); m.update(up, 11.0); CHECK(m.update(lying(), 11.05) == St::kFallen);          // 0.9초 서 있다가 다시 누움
+    CHECK(m.update(up, 11.1) == St::kFallen); CHECK(m.update(up, 12.0) == St::kFallen); CHECK(m.update(up, 12.11) == St::kLimp); }
+  // 14. 넘어지지 않았으면 신호가 있어도 아무 일도 없다
+  { auto m = walking(); Sensors s = ok(); s.getup_ready = true; s.getup_allowed = true; s.getup_pressed = true;
+    CHECK(m.update(s, 8) == St::kPolicy); CHECK(m.update(s, 20) == St::kPolicy); }
+  { auto m = prepared(); Sensors s = ok(); s.getup_ready = true; s.getup_allowed = true; s.getup_pressed = true;
+    CHECK(m.update(s, 4) == St::kPrepare); CHECK(m.update(s, 20) == St::kPrepare); }
+  // 15. 힘 없음에서 손으로 눕혀 놓기만 한 것은 넘어진 것이 아니다. 신호가 있어도 일어나지 않는다
+  { auto m = make(); m.update(ok(), 0); Sensors s = allowed(); s.getup_pressed = true;
+    CHECK(m.update(s, 1) == St::kLimp); CHECK(m.update(s, 10) == St::kLimp); }
+  // 16. 넘어진 직후 2초 동안은 신호가 있어도 시작하지 않는다
+  { auto m = walking(); Sensors s = allowed(); s.getup_pressed = true; m.update(s, 8.00); CHECK(m.update(s, 8.03) == St::kFall);
+    CHECK(m.update(s, 9.0) == St::kFall); CHECK(m.update(s, 10.0) == St::kFall);
+    CHECK(m.update(s, 10.04) == St::kFallen); CHECK(m.update(s, 10.05) == St::kGetUp); }
+  // 17. (검토할 것 5) 성공한 뒤 다시 넘어지면 다시 세 번까지 시도한다
+  { auto m = rising(); fail(m, 13); CHECK(m.update(allowed(), 15.1) == St::kGetUp);        // 두 번째 시도에서
+    Sensors done = ok(); done.getup_done = true; CHECK(m.update(done, 17) == St::kPolicy);  // 성공
+    m.update(lying(), 18.00); m.update(lying(), 18.03); CHECK(m.update(lying(), 20.04) == St::kFallen);
+    CHECK(m.update(allowed(), 20.1) == St::kGetUp); fail(m, 23); CHECK(m.update(allowed(), 25.1) == St::kGetUp);
+    fail(m, 28); CHECK(m.update(allowed(), 30.1) == St::kGetUp); fail(m, 33); CHECK(m.update(allowed(), 35.1) == St::kLimp); }
+  // 기울기를 새로 받지 못한 때(fresh 아님)에는 시작하지 않는다
+  { auto m = fallen(); Sensors s = allowed(); s.fresh = false; CHECK(m.update(s, 10.1) == St::kFallen); s.fresh = true; CHECK(m.update(s, 10.2) == St::kGetUp); }
+  // 설정을 따른다: 시도 횟수 1, 멈춤 기준 5°/s, 세워 둔 시간 0.5초
+  { StateSettings st; st.getup_max_tries = 1; MotionStateMachine m{st}; m.update(damping(), 0); m.update(ok(), 0);
+    hold(m, B::kStand, 1); m.update(ok(), 3.01); m.onButton(B::kStand, E::kPressUp, 3.2); hold(m, B::kWalk, 5); m.update(ok(), 7.0);
+    m.update(lying(), 8.00); m.update(lying(), 8.03); m.update(lying(), 10.04); CHECK(m.update(allowed(), 10.1) == St::kGetUp);
+    fail(m, 13); CHECK(m.update(allowed(), 15.1) == St::kLimp); }
+  { StateSettings st; st.getup_still_gyro = 5 * D; st.fallen_upright_s = 0.5; MotionStateMachine m{st}; m.update(damping(), 0); m.update(ok(), 0);
+    hold(m, B::kStand, 1); m.update(ok(), 3.01); m.onButton(B::kStand, E::kPressUp, 3.2); hold(m, B::kWalk, 5); m.update(ok(), 7.0);
+    m.update(lying(), 8.00); m.update(lying(), 8.03); m.update(lying(), 10.04);
+    Sensors s = allowed(); s.gyro = {6 * D, 0, 0}; CHECK(m.update(s, 10.1) == St::kFallen);
+    Sensors up = ok(); m.update(up, 10.2); CHECK(m.update(up, 10.6) == St::kFallen); CHECK(m.update(up, 10.71) == St::kLimp); }
 }
