@@ -18,7 +18,7 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 |---|---|
 | `apps/` | 프로그램 시작 파일만 |
 | `guard/` | 감시: F1 규칙, CUSTOM 진입 판단, 모션 프로그램 켜고 끄기 |
-| `motion/` | 모션: 상태 규칙, 상태별 관절 명령(힘 없음, 준비 자세, 정책, 넘어짐), 명령 고르기, 상태 알림(LED·음성), 제어 루프 |
+| `motion/` | 모션: 상태 규칙, 상태별 관절 명령(힘 없음, 준비 자세, 정책, 넘어짐, 일어나기), 명령 고르기, 상태 알림(LED·음성), 제어 루프 |
 | `robot/` | 로봇 입출력(관절, 버튼, 조이스틱, 토픽)과 정책 파일 읽기. Booster SDK와 ONNX Runtime은 여기서만 쓴다 |
 | `common/` | 설정 읽기, 로그, 코어 고정 |
 | `config/`, `models/`, `sounds/`, `scripts/`, `tests/` | 설정 파일(`topics.cfg`는 토픽 이름), 정책 파일, 음성 파일, 실행 스크립트, 규칙 시험 |
@@ -51,6 +51,27 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 18. `motion/runner.cpp`의 `controlLoop()`와 `policyStep()`: 관절 명령은 500 Hz, 정책은 20 ms마다 한 번
 19. `robot/joystick`, `robot/topics`(공 형식은 `robot/ball_message`, 걷기·킥 명령 형식은 `robot/goal_message`), `robot/onnx_model`: 조이스틱, 토픽, 정책 파일
 
+넘어진 뒤 일어나기는 아래 순서로 읽는다.
+
+20. `motion/getup.h`, `.cpp`와 `tests/test_getup.cpp`: **일어나기 정책에 관한 모든 계산.** B-Human의 fast 일어나기 정책(`models/K1_fast_standup.onnx`, 출처는 `models/NOTICE.md`)을 쓴다. `step()`은 입력 72개 → 모델 → 목표(지금 관절각 + 출력)이고, `command()`는 최대 토크 안에서만 움직이도록 보낼 각도를 정한다. 맨 위의 값들은 정책 파일과 짝이다
+21. `motion/motion_state`: **일어나기와 걷기를 엮는 규칙은 모두 여기에 있다.** 넘어짐 → 넘어져 누움 → 일어나기 → 정책 실행
+22. `motion/command_source`의 `getUpSignal()`: "일어나도 된다" 신호(BT의 `angular.x`, 조이스틱 RB를 누른 순간). `robot/goal_message`가 `angular.x`를 읽는다
+23. `motion/commander`(일어난 뒤에는 기본 자세로 옮기지 않고 바로 정책을 돌린다)와 `motion/runner.cpp`의 `getUpStep()`
+
+## 넘어진 뒤 일어나기
+
+```
+정책 실행, 준비 자세 ─ 45° 넘게 기울어짐 → 넘어짐(힘을 빼고 2초) → 넘어져 누움 ─ 신호 → 일어나기 ─ 안정됨 → 정책 실행
+```
+
+- **신호가 있어야 일어난다.** BT가 보내는 goal의 `angular.x`가 1이거나, 조이스틱 RB를 한 번 누르면 된다. 신호는 넘어져 누운 상태에서만 듣는다. 서 있거나 걷는 중, 힘 없음에서는 아무 일도 하지 않는다.
+- 시작한 뒤에는 신호가 꺼져도 끝까지 일어난다. 멈추려면 F1을 누른다.
+- 다 일어나면 준비 자세를 거치지 않고 바로 걷기 정책으로 넘어간다.
+- 3초 안에 못 일어나면 힘을 빼고 다시 눕는다. 세 번 실패하면 힘 없음이 된다. 그때는 사람이 일으켜 세우고 STAND → WALK로 다시 시작한다.
+- 넘어져 누운 로봇을 사람이 세워 1초가 지나면 힘 없음이 된다.
+- 조정하는 값(시도 횟수, 시간 제한, 다 일어났다는 기준)은 `config/motion.cfg`의 "일어나기" 묶음에 있다. 정책에 묶인 값(기준 자세, kp, kd, 최대 토크)은 `motion/getup.cpp`에 있다.
+- **BT의 신호가 켜져 있으면 로봇은 넘어지고 2초 뒤 스스로 일어난다.** 로봇을 눕혔으면 바로 손을 뗀다.
+
 ## 토픽 (BT가 보내는 것)
 
 이름은 `config/topics.cfg`에서 바꾼다. 좌표는 모두 로봇 기준이다(x 앞, y 왼쪽, 각도는 왼쪽으로 도는 쪽이 +). **보내는 쪽은 `ROS_LOCALHOST_ONLY=1`로 켜야 한다.** 우리 프로그램은 로봇 안(`127.0.0.1`)으로만 통신한다.
@@ -58,10 +79,10 @@ Booster K1의 몸체 버튼으로 우리 모션을 켜고 끄는 프로그램이
 | 토픽 | 형식 | 뜻 |
 |---|---|---|
 | `/booster_vision/ball` | `vision_interface/msg/Ball` | 공 위치 `x y`(m)와 `confidence`. 0.4 이상만 쓴다 |
-| `/motion_system/goal` | `geometry_msgs/msg/Twist` | 걷기와 킥. `linear.x`, `linear.y` = 목표까지 남은 거리(m), `angular.z` = theta(rad), `linear.z` = 킥 신호(0.5 이상이면 킥). 걷기일 때 theta는 남은 회전각, 킥일 때는 찰 방향(0이면 앞)이고 x, y는 쓰지 않는다. 킥 신호가 켜져 있는 동안 공을 차러 간다. 계속 보낸다. 0.5초 안 오면 제자리에 선다 |
+| `/motion_system/goal` | `geometry_msgs/msg/Twist` | 걷기와 킥. `linear.x`, `linear.y` = 목표까지 남은 거리(m), `angular.z` = theta(rad), `linear.z` = 킥 신호(0.5 이상이면 킥), `angular.x` = 일어나기 허락(0.5 이상이면 넘어졌을 때 스스로 일어난다. 매번 지금 값을 넣는다). 걷기일 때 theta는 남은 회전각, 킥일 때는 찰 방향(0이면 앞)이고 x, y는 쓰지 않는다. 킥 신호가 켜져 있는 동안 공을 차러 간다. 계속 보낸다. 0.5초 안 오면 제자리에 선다 |
 | `/motion_system/head` | `geometry_msgs/msg/Vector3` | `y` = 머리 pitch, `z` = 머리 yaw (rad). 2초 안 오면 공을 본다 |
 
-조이스틱에 입력이 있으면(스틱을 밀었거나 LB를 눌렀으면) 조이스틱이 토픽보다 먼저이다.
+조이스틱에 입력이 있으면(스틱을 밀었거나 LB를 눌렀으면) 조이스틱이 토픽보다 먼저이다. 조이스틱 RB는 넘어져 누운 상태에서 한 번 누르면 일어나게 하는 신호이다.
 
 ## 빌드와 실행
 
@@ -96,4 +117,4 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on
 
 ## 로봇에서 확인
 
-로봇에서 확인하는 순서는 [docs/check-stage1.md](docs/check-stage1.md)(F1, 버튼 이름 바꾸기)와 [docs/check-stage2.md](docs/check-stage2.md)(STAND, 준비 자세)에 있다.
+로봇에서 확인하는 순서는 [docs/check-stage1.md](docs/check-stage1.md)(F1, 버튼 이름 바꾸기), [docs/check-stage2.md](docs/check-stage2.md)(STAND, 준비 자세), [docs/check-stage3.md](docs/check-stage3.md)(WALK, 정책 실행), [docs/check-stage-getup.md](docs/check-stage-getup.md)(넘어진 뒤 일어나기)에 있다.

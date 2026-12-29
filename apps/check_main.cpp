@@ -1,4 +1,4 @@
-// motion_check: 로봇의 버튼, 관절, LED, 조이스틱, 토픽을 하나씩 확인한다. 관절 명령과 모드 변경은 보내지 않는다.
+// motion_check: 로봇의 버튼, 관절, LED, 조이스틱, 토픽, 정책 파일을 하나씩 확인한다. 관절 명령과 모드 변경은 보내지 않는다.
 #include <unistd.h>
 
 #include <algorithm>
@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "common/config.h"
 #include "common/cpu.h"
@@ -18,6 +19,7 @@
 #include "robot/joints.h"
 #include "robot/joystick.h"
 #include "robot/led.h"
+#include "motion/getup.h"
 #include "motion/policy.h"
 #include "robot/mode.h"
 #include "robot/onnx_model.h"
@@ -84,6 +86,10 @@ int checkJoints() {
     std::printf("  수신 %.0f Hz, 가장 긴 간격 %.1f ms\n기울기 좌우 %.1f° 앞뒤 %.1f°  각속도 %.1f %.1f %.1f °/s\n", hz,
                 gap * 1000, state.roll * kToDeg, state.pitch * kToDeg, state.gyro[0] * kToDeg, state.gyro[1] * kToDeg,
                 state.gyro[2] * kToDeg);
+    // 정책에 넣는 중력 방향(몸에서 본 아래쪽). 식은 motion/policy.cpp, motion/getup.cpp와 같다.
+    // 일어나기 정책은 이 값으로 누운 방향을 안다. 로봇을 눕혀 보고 값이 맞는지, ±90° 근처에서 튀지 않는지 본다.
+    std::printf("중력 방향 x %.2f y %.2f z %.2f  (서 있으면 z가 -1, 엎드리면 x가 +1, 뒤로 누우면 x가 -1)\n", std::sin(state.pitch),
+                -std::cos(state.pitch) * std::sin(state.roll), -std::cos(state.pitch) * std::cos(state.roll));
     for (std::size_t i = 0; i < kJointCount; ++i) {
       const auto& joint = kJoints[i];
       std::printf("  %2zu %-21s %7.1f°   (범위 %.0f ~ %.0f°)\n", i, joint.name, state.q[i] * kToDeg, joint.min * kToDeg,
@@ -199,22 +205,22 @@ int checkTopics(const TopicNames& names) {
 }
 
 // 정책 파일을 읽어, 정해진 입력을 넣었을 때의 출력과 계산 시간을 보여 준다. 로봇과 통신하지 않는다.
-// 같은 입력을 scripts/policy_reference.py에 넣은 출력과 비교해 파일이 제대로 변환됐는지 본다.
-int checkPolicy(const std::string& path) {
+// fill(i)가 입력의 i번째 값이다. 같은 입력을 기준 스크립트에 넣은 출력과 비교해 파일이 맞는지 본다.
+template <typename Fill>
+int checkModel(const std::string& path, int inputs, int outputs, Fill fill) {
   std::string error;
-  const auto model = OnnxModel::load(path, kPolicyInputs, kPolicyOutputs, &error);
+  const auto model = OnnxModel::load(path, inputs, outputs, &error);
   if (!model) {
     logLine("%s", error.c_str());
     return 1;
   }
-  std::array<float, kPolicyInputs> input;
-  for (int i = 0; i < kPolicyInputs; ++i) input[i] = static_cast<float>(std::sin(0.37 * i));
-  std::array<float, kPolicyOutputs> output{};
+  std::vector<float> input(inputs), output(outputs, 0.f);
+  for (int i = 0; i < inputs; ++i) input[i] = fill(i);
   if (!model->run(input.data(), output.data())) {
     logLine("계산에 실패했습니다.");
     return 1;
   }
-  std::printf("출력 %d개:", kPolicyOutputs);
+  std::printf("출력 %d개:", outputs);
   for (float value : output) std::printf(" %.6f", value);
   std::printf("\n");
 
@@ -233,6 +239,16 @@ int checkPolicy(const std::string& path) {
   return 0;
 }
 
+// 걷기 정책. 비교할 기준: scripts/policy_reference.py
+int checkPolicy(const std::string& path) {
+  return checkModel(path, kPolicyInputs, kPolicyOutputs, [](int i) { return static_cast<float>(std::sin(0.37 * i)); });
+}
+
+// 일어나기 정책. 비교할 기준: scripts/getup_reference.py가 화면에 내는 22개 (docs/check-stage-getup.md에도 적혀 있다)
+int checkGetUp(const std::string& path) {
+  return checkModel(path, kGetUpInputs, kGetUpOutputs, [](int i) { return 0.01f * static_cast<float>(i % 7 - 3); });
+}
+
 int usage() {
   std::puts("사용법 (motion_system 폴더에서):\n"
             "  ./build/motion_check buttons [--topic 신호이름]\n"
@@ -240,7 +256,8 @@ int usage() {
             "  ./build/motion_check led 빨강 초록 파랑   (0~255)\n"
             "  ./build/motion_check joystick             조이스틱 신호 (이름은 config/topics.cfg)\n"
             "  ./build/motion_check topics               공, 목표, 킥, 머리 토픽이 들어오는지\n"
-            "  ./build/motion_check policy [파일]        정책 파일의 출력과 계산 시간 (기본: motion.cfg의 policy_file)");
+            "  ./build/motion_check policy [파일]        정책 파일의 출력과 계산 시간 (기본: motion.cfg의 policy_file)\n"
+            "  ./build/motion_check getup [파일]         일어나기 정책 파일의 출력과 계산 시간 (기본: motion.cfg의 getup_file)");
   return 1;
 }
 
@@ -251,8 +268,8 @@ int main(int argc, char** argv) {
   const bool buttons = command == "buttons" && (argc == 2 || (argc == 4 && std::string(argv[2]) == "--topic"));
   const bool led = command == "led" && argc == 5;
   const bool joystick = command == "joystick" && argc == 2, topics = command == "topics" && argc == 2;
-  const bool policy = command == "policy" && (argc == 2 || argc == 3);
-  if (!buttons && !led && !joystick && !topics && !policy && !(command == "joints" && argc == 2)) return usage();
+  const bool policy = command == "policy" && (argc == 2 || argc == 3), getup = command == "getup" && (argc == 2 || argc == 3);
+  if (!buttons && !led && !joystick && !topics && !policy && !getup && !(command == "joints" && argc == 2)) return usage();
 
   int color[3] = {0, 0, 0};
   for (int i = 0; led && i < 3; ++i) {
@@ -264,6 +281,7 @@ int main(int argc, char** argv) {
 
   const Config config = loadConfig();
   if (policy) return checkPolicy(argc == 3 ? argv[2] : config.policy_file);
+  if (getup) return checkGetUp(argc == 3 ? argv[2] : config.getup_file);
   useCores(kOtherCores);
   connectRobot(config.network);
   if (buttons) return checkButtons(argc == 4 ? argv[3] : config.button_topic);
