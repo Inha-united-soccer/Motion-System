@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -10,7 +11,11 @@
 #include "motion/command_source.h"
 #include "motion/commander.h"
 #include "motion/getup.h"
+#ifndef INHA_ROS_SIM
 #include "motion/indicator.h"
+#else
+#include "ros/sim_time.h"
+#endif
 #include "motion/motion_state.h"
 #include "motion/policy.h"
 #include "motion/step_timer.h"
@@ -27,11 +32,16 @@
 // 일어나기 상태에서는 같은 간격으로 일어나기 정책(GetUp)을 돌린다.
 class Runner {
  public:
+#ifdef INHA_ROS_SIM
+  explicit Runner(const Config& config);
+  friend class Simulation;
+#else
   // connectRobot() 뒤에 만든다. 로봇 상태를 받는 스레드는 이때 쓰던 코어(5번)에서 돈다.
   Runner(const Config& config, const TopicNames& topics);
 
   // stop이 true가 될 때까지 돈다. 끝나기 전에 로봇이 CUSTOM이면 DAMP로 바꾼다.
   void run(const std::atomic<bool>& stop);
+#endif
 
  private:
   struct Measured {
@@ -53,17 +63,25 @@ class Runner {
     double head_time = -1;
   };
 
+  void initializePolicy();
+  std::optional<JointCommand> controlStep(const Measured& m, const Received& received, Sensors sensors, double t);
+#ifndef INHA_ROS_SIM
   void onJointState(const JointState* state);  // 수신 스레드
   void onButton(int button, int event);        // 수신 스레드
   void controlLoop();                          // 제어 스레드 (4번 코어)
+#endif
   void policyStep(const Measured& m, const Received& received, double t);  // 제어 스레드
   void getUpStep(const Measured& m);                                       // 제어 스레드
+#ifndef INHA_ROS_SIM
   void updateMode();
+#endif
   void loadPrepare();                          // 제어 스레드
+#ifndef INHA_ROS_SIM
   void report(double seconds);
   void reportChanges();                        // 제어 스레드가 남긴 일을 로그에 쓴다
   void reportGetUpTrace();                     // 방금 끝난 일어나기의 0.2초마다의 기록을 로그에 쓴다
 
+#endif
   const Config config_;
   MotionStateMachine machine_;    // 제어 스레드만 쓴다
   Commander commander_;           // 제어 스레드만 쓴다
@@ -74,6 +92,18 @@ class Runner {
   double last_policy_ = 0;        // 제어 스레드만 쓴다. 직전에 정책을 돌린 시각
   std::unique_ptr<OnnxModel> getup_model_;  // 일어나기 정책 파일. 읽지 못했으면 비어 있고 넘어진 뒤 일어나지 않는다
   GetUp getup_;                   // 제어 스레드만 쓴다
+  bool getup_started_ = false;
+  StepTimer getup_timer_{kGetUpDt};
+  double getup_since_ = 0;
+  MotionState shown_ = MotionState::kEmergency;
+  bool policy_started_ = false;
+#ifdef INHA_ROS_SIM
+  SimTime sim_;
+  MotionCommand last_goal_;
+  unsigned long kick_ticks_ = 0;
+  bool startup_ = true;
+#else
+  StepTimer policy_timer_{kPolicyDt};
   std::unique_ptr<StateIndicator> indicator_;
 
   std::mutex mutex_;  // measured_, inputs_, received_를 지킨다
@@ -85,6 +115,7 @@ class Runner {
   std::atomic<RobotMode> mode_{RobotMode::kUnknown};
   std::atomic<double> mode_time_{0.0};  // 모드를 마지막으로 읽은 시각
   std::atomic<bool> stopping_{false}, finished_{false};
+#endif
   std::atomic<int> writes_{0}, bad_states_{0};
   std::atomic<double> longest_gap_{0.0};
 
@@ -106,6 +137,7 @@ class Runner {
   std::atomic<int> getup_trace_count_{0};
 
   // 아래는 만들어지는 순간부터 다른 스레드가 위의 값을 쓰기 시작하므로 마지막에 둔다.
+#ifndef INHA_ROS_SIM
   ModeClient mode_client_;
   JointCommandSender commands_;
   JointStateListener joint_states_;
@@ -113,4 +145,5 @@ class Runner {
   std::unique_ptr<JoystickListener> joystick_;  // 이 둘의 수신은 0~3번 코어에서 돈다
   std::unique_ptr<TopicListener> topics_;
   std::thread control_;
+#endif
 };

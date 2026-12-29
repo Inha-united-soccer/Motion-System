@@ -32,10 +32,12 @@ if(Python3_FOUND)
            COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tests/test_patch_button_topic.py)
 endif()
 
-# 여기부터는 로봇에서만 빌드한다.
-find_path(BOOSTER_INCLUDE booster/robot/b1/b1_loco_client.hpp)
-find_library(BOOSTER_LIBRARY booster_robotics_sdk)
-if(BOOSTER_INCLUDE AND BOOSTER_LIBRARY)
+option(INHA_ROS_SIM "ROS 2 가상 K1 전용 motion_runner 빌드" OFF)
+if(NOT INHA_ROS_SIM)
+  find_path(BOOSTER_INCLUDE booster/robot/b1/b1_loco_client.hpp)
+  find_library(BOOSTER_LIBRARY booster_robotics_sdk)
+endif()
+if(INHA_ROS_SIM OR (BOOSTER_INCLUDE AND BOOSTER_LIBRARY))
   find_package(Threads REQUIRED)
 
   # ONNX Runtime: 정책 파일(models/*.onnx)을 읽는 라이브러리. 헤더는 third_party/onnxruntime/include에 있고,
@@ -76,6 +78,11 @@ if(BOOSTER_INCLUDE AND BOOSTER_LIBRARY)
   file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/onnxruntime)
   file(CREATE_LINK ${onnx_real} ${CMAKE_BINARY_DIR}/onnxruntime/${onnx_name} SYMBOLIC)
   set(ONNXRUNTIME_LINK ${CMAKE_BINARY_DIR}/onnxruntime/${onnx_name})
+
+  if(INHA_ROS_SIM)
+    add_subdirectory(ros)
+    return()
+  endif()
 
   # robot_io: 로봇 입출력과 정책 파일 읽기. Booster SDK와 ONNX Runtime은 이 안에서만 쓴다.
   add_library(robot_io STATIC
