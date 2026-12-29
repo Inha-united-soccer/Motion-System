@@ -55,6 +55,7 @@ bool readValue(const std::string& name, std::istream& in, Config* c) {
   if (name == "getup_file") return static_cast<bool>(in >> c->getup_file);
   if (name == "getup_max_tries") return readNumber(in, 1, 10, &c->getup_max_tries);
   if (name == "getup_still_gyro_dps") return readNumber(in, 1.f, 90.f, &c->getup_still_gyro_dps);
+  if (name == "getup_still_s") return readNumber(in, 0.0, 10.0, &c->getup_still_s);
   if (name == "getup_timeout_s") return readNumber(in, 0.5, 10.0, &c->getup_timeout_s);
   if (name == "getup_done_tilt_deg") return readNumber(in, 1.f, 30.f, &c->getup_done_tilt_deg);
   if (name == "getup_done_gyro_dps") return readNumber(in, 1.f, 180.f, &c->getup_done_gyro_dps);

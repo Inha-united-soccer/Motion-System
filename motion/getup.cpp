@@ -48,6 +48,7 @@ void GetUp::start() {
   has_target_ = false;
   done_ = failed_ = false;
   steps_ = good_steps_ = 0;
+  last_tilt_ = last_gyro_ = last_leg_ = 0.f;
 }
 
 bool GetUp::step(const GetUpInputs& in) {
@@ -91,6 +92,9 @@ bool GetUp::step(const GetUpInputs& in) {
   const float gyro = std::sqrt(in.gyro[0] * in.gyro[0] + in.gyro[1] * in.gyro[1] + in.gyro[2] * in.gyro[2]);
   float leg = 0.f;
   for (std::size_t i = kFirstLeg; i < kJointCount; ++i) leg = std::max(leg, std::fabs(in.q[i] - kOffset[i]));
+  last_tilt_ = tilt;
+  last_gyro_ = gyro;
+  last_leg_ = leg;
   const bool good = tilt < settings_.done_tilt_rad && gyro < settings_.done_gyro && leg < settings_.done_leg_rad;
   good_steps_ = good ? good_steps_ + 1 : 0;
   if (good_steps_ >= stepsFor(settings_.done_hold_s)) done_ = true;

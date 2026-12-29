@@ -26,7 +26,8 @@ struct Config {
   // 넘어진 뒤 일어나기. 로봇에서 조정하는 값만 여기에 둔다. 정책에 묶인 값(기준 자세, kp, kd, 최대 토크)은 motion/getup.cpp에 있다.
   std::string getup_file = "models/K1_fast_standup.onnx";  // 일어나기 정책 파일. 입력 (1, 72), 출력 (1, 22)
   int getup_max_tries = 3;          // 이만큼 실패하면 힘 없음으로 간다
-  float getup_still_gyro_dps = 15;  // 일어나기 시작: 각속도 세 축이 이보다 작아야 한다 (도/초)
+  float getup_still_gyro_dps = 15;  // 일어나기 시작: 각속도 세 축이 이보다 작아야 "멈춰 있다"고 본다 (도/초)
+  double getup_still_s = 0.5;       // 일어나기 시작: 누워서 멈춘 것이 이만큼 이어져야 한다 (초)
   double getup_timeout_s = 3.0;     // 이 안에 다 일어나지 못하면 실패이다
   float getup_done_tilt_deg = 8;    // 다 일어남: 기울기가 이보다 작다 (도)
   float getup_done_gyro_dps = 34;   // 다 일어남: 각속도의 크기가 이보다 작다 (도/초)

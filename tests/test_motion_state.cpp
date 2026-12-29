@@ -9,7 +9,9 @@ static Sensors damping() { Sensors s = ok(); s.mode = RobotMode::kDamping; retur
 static void hold(MotionStateMachine& m, B b, double t) {
   m.onButton(b, E::kPressDown, t); m.onButton(b, E::kLongPressStart, t + 1.5); m.onButton(b, E::kLongPressHold, t + 2);
 }
-static MotionStateMachine make() { MotionStateMachine m{StateSettings{}}; m.update(damping(), 0); return m; }  // DAMP에서 시작
+// 일어나기를 시작하기 전의 "멈춤이 이어져야 하는 시간"은 0으로 둔다. 그 규칙은 맨 아래에서 기본값(0.5초)으로 따로 본다.
+static StateSettings base() { StateSettings s; s.getup_still_s = 0; return s; }
+static MotionStateMachine make() { MotionStateMachine m{base()}; m.update(damping(), 0); return m; }  // DAMP에서 시작
 static MotionStateMachine prepared() {  // 준비 자세
   auto m = make(); m.update(ok(), 0); hold(m, B::kStand, 1); m.update(ok(), 3.01); m.onButton(B::kStand, E::kPressUp, 3.2); return m;
 }
@@ -165,13 +167,62 @@ int main() {
   // 기울기를 새로 받지 못한 때(fresh 아님)에는 시작하지 않는다
   { auto m = fallen(); Sensors s = allowed(); s.fresh = false; CHECK(m.update(s, 10.1) == St::kFallen); s.fresh = true; CHECK(m.update(s, 10.2) == St::kGetUp); }
   // 설정을 따른다: 시도 횟수 1, 멈춤 기준 5°/s, 세워 둔 시간 0.5초
-  { StateSettings st; st.getup_max_tries = 1; MotionStateMachine m{st}; m.update(damping(), 0); m.update(ok(), 0);
+  { StateSettings st = base(); st.getup_max_tries = 1; MotionStateMachine m{st}; m.update(damping(), 0); m.update(ok(), 0);
     hold(m, B::kStand, 1); m.update(ok(), 3.01); m.onButton(B::kStand, E::kPressUp, 3.2); hold(m, B::kWalk, 5); m.update(ok(), 7.0);
     m.update(lying(), 8.00); m.update(lying(), 8.03); m.update(lying(), 10.04); CHECK(m.update(allowed(), 10.1) == St::kGetUp);
     fail(m, 13); CHECK(m.update(allowed(), 15.1) == St::kLimp); }
-  { StateSettings st; st.getup_still_gyro = 5 * D; st.fallen_upright_s = 0.5; MotionStateMachine m{st}; m.update(damping(), 0); m.update(ok(), 0);
+  { StateSettings st = base(); st.getup_still_gyro = 5 * D; st.fallen_upright_s = 0.5; MotionStateMachine m{st}; m.update(damping(), 0); m.update(ok(), 0);
     hold(m, B::kStand, 1); m.update(ok(), 3.01); m.onButton(B::kStand, E::kPressUp, 3.2); hold(m, B::kWalk, 5); m.update(ok(), 7.0);
     m.update(lying(), 8.00); m.update(lying(), 8.03); m.update(lying(), 10.04);
     Sensors s = allowed(); s.gyro = {6 * D, 0, 0}; CHECK(m.update(s, 10.1) == St::kFallen);
     Sensors up = ok(); m.update(up, 10.2); CHECK(m.update(up, 10.6) == St::kFallen); CHECK(m.update(up, 10.71) == St::kLimp); }
+  // ---- 검토 C1: 일어나기는 누워서 멈춘 것이 0.5초 이어진 뒤에만 시작한다 (기본 설정) ----
+  // 넘어진 뒤의 2초는 45°를 넘은 때부터 세므로, 사람이 로봇을 든 채 눕히는 중에 지나갈 수 있다. 멈춤을 한 번만 보면 내려놓기도 전에 시작한다.
+  auto down = []() {   // 기본 설정으로 넘어져 누움까지. 지금은 10.04초
+    MotionStateMachine m{StateSettings{}}; m.update(damping(), 0); m.update(ok(), 0);
+    hold(m, B::kStand, 1); m.update(ok(), 3.01); m.onButton(B::kStand, E::kPressUp, 3.2); hold(m, B::kWalk, 5); m.update(ok(), 7.0); m.onButton(B::kWalk, E::kPressUp, 7.2);
+    m.update(lying(), 8.00); m.update(lying(), 8.03); m.update(lying(), 10.04); return m; };
+  { auto m = down(); CHECK(m.state() == St::kFallen);
+    CHECK(m.update(allowed(), 10.05) == St::kFallen);                    // 여기서부터 멈춤을 센다
+    CHECK(m.update(allowed(), 10.30) == St::kFallen); CHECK(m.update(allowed(), 10.54) == St::kFallen);
+    CHECK(m.update(allowed(), 10.56) == St::kGetUp); }                   // 0.5초가 이어졌다
+  { auto m = down(); Sensors move = allowed(); move.gyro = {0, 80 * D, 0};   // 내려놓는 중: 계속 움직이다가 한 번만 느려짐
+    for (double t = 10.05; t < 12.0; t += 0.05) CHECK(m.update(move, t) == St::kFallen);
+    Sensors slow = allowed(); slow.gyro = {0, 10 * D, 0}; CHECK(m.update(slow, 12.0) == St::kFallen);
+    CHECK(m.update(move, 12.002) == St::kFallen); CHECK(m.update(allowed(), 12.3) == St::kFallen);   // 다시 처음부터 센다
+    CHECK(m.update(allowed(), 12.79) == St::kFallen); CHECK(m.update(allowed(), 12.81) == St::kGetUp); }
+  { auto m = down(); m.update(allowed(), 10.05); m.update(allowed(), 10.4);                            // 0.35초 멈췄다가 움직임 → 다시 0.5초
+    Sensors move = allowed(); move.gyro = {20 * D, 0, 0}; CHECK(m.update(move, 10.45) == St::kFallen);
+    CHECK(m.update(allowed(), 10.5) == St::kFallen); CHECK(m.update(allowed(), 10.99) == St::kFallen); CHECK(m.update(allowed(), 11.01) == St::kGetUp); }
+  { auto m = down(); m.update(allowed(), 10.05); Sensors up = ok(); up.getup_ready = true; up.getup_allowed = true;   // 멈춰 있어도 누워 있지 않으면 세지 않는다
+    CHECK(m.update(up, 10.3) == St::kFallen); CHECK(m.update(allowed(), 10.6) == St::kFallen);          // 다시 누운 때(10.6)부터
+    CHECK(m.update(allowed(), 11.09) == St::kFallen); CHECK(m.update(allowed(), 11.11) == St::kGetUp); }
+  { auto m = down(); m.update(lying(), 10.05); Sensors stale = allowed(); stale.fresh = false;         // 새로 받지 못한 기울기로는 시작하지 않는다
+    CHECK(m.update(stale, 10.7) == St::kFallen); CHECK(m.update(allowed(), 10.71) == St::kGetUp); }
+  // rb는 넘어져 누운 동안 한 번 누르면 기억한다. 멈춤 0.5초가 차기 전에 눌러도 다시 누를 필요가 없다
+  { auto m = down(); m.update(lying(), 10.05); Sensors press = lying(); press.getup_pressed = true;
+    CHECK(m.update(press, 10.1) == St::kFallen); CHECK(m.update(lying(), 10.3) == St::kFallen);
+    CHECK(m.update(lying(), 10.54) == St::kFallen); CHECK(m.update(lying(), 10.56) == St::kGetUp); }
+  // 기억한 rb는 넘어져 누움에서 나가면 잊는다: 사람이 세워 힘 없음이 된 뒤 다시 넘어져도 새로 눌러야 한다
+  { auto m = down(); Sensors press = lying(); press.getup_pressed = true; press.gyro = {0, 30 * D, 0};
+    m.update(press, 10.05); Sensors up = ok(); up.getup_ready = true;
+    m.update(up, 10.1); CHECK(m.update(up, 11.11) == St::kLimp);
+    hold(m, B::kStand, 12); m.update(ok(), 14.01); m.onButton(B::kStand, E::kPressUp, 14.2);
+    m.update(lying(), 15.00); m.update(lying(), 15.03); m.update(lying(), 17.04); m.update(lying(), 17.05);
+    CHECK(m.update(lying(), 18.0) == St::kFallen); CHECK(m.update(lying(), 30) == St::kFallen); }
+  // 넘어짐의 2초 동안 누른 rb는 기억하지 않는다
+  { MotionStateMachine w{StateSettings{}}; w.update(damping(), 0); w.update(ok(), 0);
+    hold(w, B::kStand, 1); w.update(ok(), 3.01); w.onButton(B::kStand, E::kPressUp, 3.2); hold(w, B::kWalk, 5); w.update(ok(), 7.0);
+    Sensors press = lying(); press.getup_pressed = true; w.update(lying(), 8.00); w.update(lying(), 8.03); CHECK(w.update(press, 9.0) == St::kFall);
+    w.update(lying(), 10.04); w.update(lying(), 10.05); CHECK(w.update(lying(), 11.0) == St::kFallen); }
+
+  // ---- 검토 I2: 힘 없음에서 누워 있으면 STAND를 듣지 않는다 ----
+  // 듣는다면 준비 자세 → (45°를 넘으므로) 넘어짐 → 넘어져 누움이 되어, 손으로 눕혀 둔 로봇이 신호에 일어난다. 그때 사람 손은 로봇의 버튼 위에 있다.
+  { auto m = make(); m.update(ok(), 0); Sensors s = allowed(); s.getup_pressed = true;                  // 힘 없음, 누워 있음
+    hold(m, B::kStand, 1); CHECK(m.update(s, 3.01) == St::kLimp); CHECK(m.update(s, 3.5) == St::kLimp);
+    m.onButton(B::kStand, E::kPressUp, 3.6); CHECK(m.update(s, 10) == St::kLimp); }
+  { auto m = make(); m.update(ok(), 0); Sensors s = ok(); s.roll = -60 * D; hold(m, B::kStand, 1); CHECK(m.update(s, 3.01) == St::kLimp); }   // 옆으로 누움
+  { auto m = make(); m.update(ok(), 0); Sensors s = ok(); s.pitch = 44 * D; hold(m, B::kStand, 1); CHECK(m.update(s, 3.01) == St::kPrepare); }   // 45° 안쪽이면 지금처럼 듣는다
+  { auto m = rising(); fail(m, 13); m.update(allowed(), 15.1); fail(m, 18); m.update(allowed(), 20.1); fail(m, 23);   // 세 번 실패해 힘 없음이 된 뒤에도 같다
+    CHECK(m.update(allowed(), 25.1) == St::kLimp); hold(m, B::kStand, 26); CHECK(m.update(allowed(), 28.01) == St::kLimp); CHECK(m.update(allowed(), 40) == St::kLimp); }
 }

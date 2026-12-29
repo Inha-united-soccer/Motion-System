@@ -28,6 +28,7 @@ StateSettings stateSettings(const Config& config) {
   s.fall_confirm_s = config.fall_confirm_s;
   s.fall_hold_s = config.fall_hold_s;
   s.getup_still_gyro = config.getup_still_gyro_dps * kToRad;
+  s.getup_still_s = config.getup_still_s;
   s.getup_max_tries = config.getup_max_tries;
   s.fallen_upright_s = config.fallen_upright_s;
   return s;
@@ -236,17 +237,25 @@ void Runner::controlLoop() {
       }
       if (shown == MotionState::kGetUp && getup_started) {  // 일어나기가 끝났다: 걷기로 넘어갔거나, 실패해 다시 힘을 뺀다
         getup_seconds_ = t - getup_since;
+        getup_tilt_ = getup_.lastTilt();
+        getup_gyro_ = getup_.lastGyro();
+        getup_leg_ = getup_.lastLegError();
         if (state == MotionState::kPolicy) ++getup_ends_;
         if (state == MotionState::kFall) ++getup_fails_;
       }
       // 몇 번째 시도인지는 넘어짐 ↔ 넘어져 누움 ↔ 일어나기를 오가는 동안에만 이어 센다 (motion_state와 같다).
+      getup_started = false;
       if (state == MotionState::kGetUp) {
         getup_try_ = getup_try_ + 1;
         ++getup_starts_;
+        // 일어나기에 들어온 바로 그 순간에 새 시도를 시작한다. 뒤로 미루면 그 사이에 앞 시도의 목표로 명령이 나간다.
+        getup_.start();
+        getup_timer.start(t);
+        getup_since = t;
+        getup_started = true;
       } else if (state != MotionState::kFall && state != MotionState::kFallen) {
         getup_try_ = 0;
       }
-      getup_started = false;
       policy_started = false;
       command_from_ = 0;
       kicking_ = false;
@@ -267,15 +276,7 @@ void Runner::controlLoop() {
     }
 
     // 일어나기도 20 ms마다 한 번 돌린다. 그 사이에는 같은 목표로, 매번 새로 잰 각도에 맞춰 명령을 다시 만든다(motion/getup).
-    if (state == MotionState::kGetUp && fresh) {
-      if (!getup_started) {
-        getup_.start();
-        getup_timer.start(t);
-        getup_since = t;
-        getup_started = true;
-      }
-      if (getup_timer.due(t)) getUpStep(m);
-    }
+    if (state == MotionState::kGetUp && fresh && getup_timer.due(t)) getUpStep(m);
 
     commands_.send(commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t));
     if (last_send > 0 && t - last_send > longest_gap_) longest_gap_ = t - last_send;
@@ -391,11 +392,15 @@ void Runner::reportChanges() {
     getup_starts = now_starts;
   }
   if (now_ends != getup_ends) {
-    logLine("일어나기 끝 (%.1f초). 걷기 정책으로 넘깁니다.", getup_seconds_.load());
+    logLine("일어나기 끝 (%.1f초). 걷기 정책으로 넘깁니다. 끝날 때 기울기 %.0f°, 각속도 %.0f°/s, 다리 %.0f°", getup_seconds_.load(),
+            getup_tilt_.load() / kToRad, getup_gyro_.load() / kToRad, getup_leg_.load() / kToRad);
     getup_ends = now_ends;
   }
   if (now_fails != getup_fails) {
-    logLine("일어나기 실패 (%.1f초). 힘을 뺍니다.", getup_seconds_.load());
+    // 무엇이 모자랐는지 보이게 끝 상태를 같이 남긴다. 기준은 config/motion.cfg의 getup_done_* 값이다.
+    logLine("일어나기 실패 (%.1f초). 힘을 뺍니다. 끝날 때 기울기 %.0f°, 각속도 %.0f°/s, 다리 %.0f° (기준 %.0f°, %.0f°/s, %.0f°)", getup_seconds_.load(),
+            getup_tilt_.load() / kToRad, getup_gyro_.load() / kToRad, getup_leg_.load() / kToRad, config_.getup_done_tilt_deg,
+            config_.getup_done_gyro_dps, config_.getup_done_leg_deg);
     getup_fails = now_fails;
   }
   const int now_falls = falls_;

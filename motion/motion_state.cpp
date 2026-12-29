@@ -42,9 +42,13 @@ MotionState MotionStateMachine::update(const Sensors& sensors, double now) {
     case MotionState::kEmergency:
       if (!wait_mode_change_) set(MotionState::kLimp);
       break;
-    case MotionState::kLimp:
-      if (sensors.prepare_ready && stand_.held(now)) set(MotionState::kPrepare);
+    case MotionState::kLimp: {
+      // 누워 있는 로봇에는 STAND를 듣지 않는다. 듣는다면 준비 자세 → 넘어짐 → 넘어져 누움이 되어,
+      // 손으로 눕혀 둔 로봇이 일어나기 신호에 일어난다. 그때 사람 손은 로봇의 버튼 위에 있다.
+      const bool lying = std::max(std::fabs(sensors.roll), std::fabs(sensors.pitch)) > settings_.fall_angle_rad;
+      if (sensors.prepare_ready && !lying && stand_.held(now)) set(MotionState::kPrepare);
       break;
+    }
     case MotionState::kPrepare: {
       // 준비 자세에서도 넘어짐을 본다. 손으로 기울여 눕혀도 같다.
       if (sensors.fresh && fall_.update(sensors.roll, sensors.pitch, now)) {
@@ -88,10 +92,18 @@ MotionState MotionStateMachine::update(const Sensors& sensors, double now) {
         set(MotionState::kLimp);
         break;
       }
+      // 누워서 멈춘 것이 이어져야 시작한다. 한 번만 보면, 사람이 로봇을 눕히는 도중에 잠깐 느려진 순간에 시작해 버린다.
+      // (넘어진 뒤의 fall_hold_s는 45°를 넘은 때부터 세므로 로봇을 든 채로도 지나간다.) B-Human의 transitionDelay와 같은 뜻이다.
       const bool still = std::fabs(sensors.gyro[0]) < settings_.getup_still_gyro && std::fabs(sensors.gyro[1]) < settings_.getup_still_gyro &&
                          std::fabs(sensors.gyro[2]) < settings_.getup_still_gyro;
-      // 신호는 지금 값만 본다. 넘어지기 전에 켜져 있던 것은 기억하지 않는다.
-      if (sensors.getup_ready && sensors.fresh && lying && still && (sensors.getup_allowed || sensors.getup_pressed)) {
+      if (sensors.fresh) {
+        if (!(lying && still)) still_since_ = -1;
+        else if (still_since_ < 0) still_since_ = now;
+      }
+      const bool rested = still_since_ >= 0 && now - still_since_ >= settings_.getup_still_s;
+      // rb는 누워 있는 동안 한 번 누르면 기억한다. BT의 허락은 지금 값만 본다. 넘어지기 전에 켜져 있던 것은 기억하지 않는다.
+      if (sensors.getup_pressed) getup_pressed_ = true;
+      if (sensors.getup_ready && sensors.fresh && lying && still && rested && (sensors.getup_allowed || getup_pressed_)) {
         const int tries = getup_tries_ + 1;
         set(MotionState::kGetUp);
         getup_tries_ = tries;
@@ -122,6 +134,8 @@ void MotionStateMachine::set(MotionState state) {
   walk_.reset();
   fall_.reset();
   upright_since_ = -1;
+  still_since_ = -1;
+  getup_pressed_ = false;
   // 일어나기 시도 횟수는 넘어짐 ↔ 넘어져 누움 ↔ 일어나기를 오가는 동안에만 이어진다.
   if (state != MotionState::kFall && state != MotionState::kFallen && state != MotionState::kGetUp) getup_tries_ = 0;
 }

@@ -122,6 +122,11 @@ int main() {
     GetUpInputs in = standing(); in.pitch = 9 * D; in.gyro = {0.5f, 0.5f, 0}; in.q[19] += 0.5f;
     for (int i = 0; i < 20; ++i) g.step(in); CHECK(g.done()); }
 
+  // 검토 I6: 마지막 step에서 본 값을 알려 준다. 실패했을 때 무엇이 모자랐는지 로그에 남기는 데 쓴다
+  { Fake f; GetUp g = make(f); g.start(); GetUpInputs in = standing(); in.pitch = 9 * D; in.gyro = {0.5f, 0.5f, 0}; in.q[19] += 0.5f; in.q[3] += 1.f;
+    CHECK(g.step(in)); CHECK(near(g.lastTilt(), 9 * D) && near(g.lastGyro(), 0.70711f) && near(g.lastLegError(), 0.5f));
+    in = standing(); in.roll = -30 * D; CHECK(g.step(in)); CHECK(near(g.lastTilt(), 30 * D) && g.lastGyro() == 0 && near(g.lastLegError(), 0)); }
+
   std::puts("ok");
   return 0;
 }

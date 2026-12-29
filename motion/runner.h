@@ -98,6 +98,7 @@ class Runner {
   std::atomic<int> getup_starts_{0}, getup_ends_{0}, getup_fails_{0};  // 일어나기를 시작한, 끝낸, 실패한 횟수
   std::atomic<int> getup_try_{0};                                      // 이번에 넘어진 뒤 몇 번째 시도인지
   std::atomic<double> getup_seconds_{0.0};                             // 방금 끝나거나 실패한 시도에 걸린 시간
+  std::atomic<float> getup_tilt_{0.f}, getup_gyro_{0.f}, getup_leg_{0.f};  // 그 시도의 마지막에 본 기울기, 각속도, 다리 관절 오차 (rad)
 
   // 아래는 만들어지는 순간부터 다른 스레드가 위의 값을 쓰기 시작하므로 마지막에 둔다.
   ModeClient mode_client_;

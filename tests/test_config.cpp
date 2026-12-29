@@ -32,13 +32,15 @@ int main() {
     CHECK(k && k->getup_file == "models/x.onnx" && k->getup_max_tries == 2 && k->getup_still_gyro_dps == 10 && k->getup_timeout_s == 4.0);
     CHECK(k->getup_done_tilt_deg == 6 && k->getup_done_gyro_dps == 20 && k->getup_done_leg_deg == 15 && k->getup_done_hold_s == 0.6 && k->fallen_upright_s == 2.0); }
   CHECK(!parse("getup_max_tries 0\n", &e) && !parse("getup_max_tries -1\n", &e) && !parse("getup_max_tries 2.5\n", &e));
+  { Config d; CHECK(d.getup_still_s == 0.5); CHECK(parse("getup_still_s 1.5\n", &e)->getup_still_s == 1.5 && parse("getup_still_s 0\n", &e)->getup_still_s == 0.0);
+    CHECK(!parse("getup_still_s -0.1\n", &e) && !parse("getup_still_s 20\n", &e)); }   // 검토 C1: 멈춤이 이어져야 하는 시간
   CHECK(!parse("getup_timeout_s 0\n", &e) && !parse("getup_done_hold_s 0\n", &e) && !parse("fallen_upright_s 0\n", &e));
   CHECK(!parse("getup_done_tilt_deg 0\n", &e) && !parse("getup_done_gyro_dps 0\n", &e) && !parse("getup_done_leg_deg 0\n", &e) && !parse("getup_still_gyro_dps 0\n", &e));
   { std::ifstream f("config/motion.cfg"); auto k = f ? parseConfig(f, &e) : std::nullopt;             // 저장소의 파일에 일어나기 묶음이 있고 기본값과 같다
     std::ifstream g("config/motion.cfg"); std::stringstream text; text << g.rdbuf();
     CHECK(k && k->getup_file == "models/K1_fast_standup.onnx" && k->getup_max_tries == 3 && k->getup_timeout_s == 3.0 && k->getup_done_hold_s == 0.4);
     for (const char* name : {"getup_file", "getup_max_tries", "getup_still_gyro_dps", "getup_timeout_s", "getup_done_tilt_deg", "getup_done_gyro_dps",
-                             "getup_done_leg_deg", "getup_done_hold_s", "fallen_upright_s"})
+                             "getup_done_leg_deg", "getup_done_hold_s", "fallen_upright_s", "getup_still_s"})
       CHECK(text.str().find(std::string("\n") + name + " ") != std::string::npos); }
 
   // 토픽 이름

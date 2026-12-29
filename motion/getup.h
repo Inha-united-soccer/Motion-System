@@ -49,6 +49,11 @@ class GetUp {
   bool done() const { return done_; }      // 다 일어나 안정됐다. 이때 걷기 정책으로 넘긴다
   bool failed() const { return failed_; }  // 시간 안에 못 일어났거나 계산이 실패했다
 
+  // 마지막 step에서 "다 일어남"을 판단할 때 본 값. 실패했을 때 무엇이 모자랐는지 로그에 남기는 데 쓴다.
+  float lastTilt() const { return last_tilt_; }          // 기울기 (rad)
+  float lastGyro() const { return last_gyro_; }          // 각속도의 크기 (rad/s)
+  float lastLegError() const { return last_leg_; }       // 다리 관절이 기준 자세에서 가장 많이 벗어난 정도 (rad)
+
  private:
   Model model_;
   GetUpSettings settings_;
@@ -60,4 +65,5 @@ class GetUp {
   bool done_ = false, failed_ = false;
   int steps_ = 0;       // start() 뒤 step을 부른 횟수
   int good_steps_ = 0;  // "다 일어남" 조건이 이어진 횟수
+  float last_tilt_ = 0, last_gyro_ = 0, last_leg_ = 0;
 };
