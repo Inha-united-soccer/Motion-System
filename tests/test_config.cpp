@@ -24,6 +24,23 @@ int main() {
     CHECK(k && k->joy_max_x == 0.5f && k->fall_hold_s == 3.0 && k->policy_blend_s == 2.0 && k->head_timeout_s == 1.0); }
   { std::ifstream f("config/motion.cfg"); CHECK(f && parseConfig(f, &e)); }                         // 저장소의 파일이 읽힌다
 
+  // 일어나기 설정
+  { Config d; CHECK(d.getup_file == "models/K1_fast_standup.onnx" && d.getup_max_tries == 3 && d.getup_still_gyro_dps == 15 && d.getup_timeout_s == 3.0);
+    CHECK(d.getup_done_tilt_deg == 8 && d.getup_done_gyro_dps == 34 && d.getup_done_leg_deg == 23 && d.getup_done_hold_s == 0.4 && d.fallen_upright_s == 1.0); }
+  { auto k = parse("getup_file models/x.onnx\ngetup_max_tries 2\ngetup_still_gyro_dps 10\ngetup_timeout_s 4\ngetup_done_tilt_deg 6\n"
+                   "getup_done_gyro_dps 20\ngetup_done_leg_deg 15\ngetup_done_hold_s 0.6\nfallen_upright_s 2\n", &e);
+    CHECK(k && k->getup_file == "models/x.onnx" && k->getup_max_tries == 2 && k->getup_still_gyro_dps == 10 && k->getup_timeout_s == 4.0);
+    CHECK(k->getup_done_tilt_deg == 6 && k->getup_done_gyro_dps == 20 && k->getup_done_leg_deg == 15 && k->getup_done_hold_s == 0.6 && k->fallen_upright_s == 2.0); }
+  CHECK(!parse("getup_max_tries 0\n", &e) && !parse("getup_max_tries -1\n", &e) && !parse("getup_max_tries 2.5\n", &e));
+  CHECK(!parse("getup_timeout_s 0\n", &e) && !parse("getup_done_hold_s 0\n", &e) && !parse("fallen_upright_s 0\n", &e));
+  CHECK(!parse("getup_done_tilt_deg 0\n", &e) && !parse("getup_done_gyro_dps 0\n", &e) && !parse("getup_done_leg_deg 0\n", &e) && !parse("getup_still_gyro_dps 0\n", &e));
+  { std::ifstream f("config/motion.cfg"); auto k = f ? parseConfig(f, &e) : std::nullopt;             // 저장소의 파일에 일어나기 묶음이 있고 기본값과 같다
+    std::ifstream g("config/motion.cfg"); std::stringstream text; text << g.rdbuf();
+    CHECK(k && k->getup_file == "models/K1_fast_standup.onnx" && k->getup_max_tries == 3 && k->getup_timeout_s == 3.0 && k->getup_done_hold_s == 0.4);
+    for (const char* name : {"getup_file", "getup_max_tries", "getup_still_gyro_dps", "getup_timeout_s", "getup_done_tilt_deg", "getup_done_gyro_dps",
+                             "getup_done_leg_deg", "getup_done_hold_s", "fallen_upright_s"})
+      CHECK(text.str().find(std::string("\n") + name + " ") != std::string::npos); }
+
   // 토픽 이름
   auto topics = [](const char* text, std::string* error) { std::istringstream s(text); return parseTopicNames(s, error); };
   CHECK(topics("", &e)->ball == "/booster_vision/ball" && topics("", &e)->joystick == "rt/remote_controller_state");

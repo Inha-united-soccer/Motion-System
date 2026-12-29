@@ -9,6 +9,7 @@
 #include "common/config.h"
 #include "motion/command_source.h"
 #include "motion/commander.h"
+#include "motion/getup.h"
 #include "motion/indicator.h"
 #include "motion/motion_state.h"
 #include "motion/policy.h"
@@ -23,6 +24,7 @@
 // 모션 프로그램의 본체. 스레드와 로봇 입출력을 맡는다.
 // 관절 상태를 받을 때마다(500 Hz) 상태를 정하고(MotionStateMachine) 그 상태의 관절 명령(Commander)을 한 번 보낸다.
 // 정책 실행 상태에서는 20 ms마다(50 Hz) 정책(Policy)을 한 번 돌려 새 목표를 만든다.
+// 일어나기 상태에서는 같은 간격으로 일어나기 정책(GetUp)을 돌린다.
 class Runner {
  public:
   // connectRobot() 뒤에 만든다. 로봇 상태를 받는 스레드는 이때 쓰던 코어(5번)에서 돈다.
@@ -55,6 +57,7 @@ class Runner {
   void onButton(int button, int event);        // 수신 스레드
   void controlLoop();                          // 제어 스레드 (4번 코어)
   void policyStep(const Measured& m, const Received& received, double t);  // 제어 스레드
+  void getUpStep(const Measured& m);                                       // 제어 스레드
   void updateMode();
   void loadPrepare();                          // 제어 스레드
   void report(double seconds);
@@ -68,6 +71,8 @@ class Runner {
   Policy policy_;                 // 제어 스레드만 쓴다
   bool policy_failed_ = false;    // 제어 스레드만 쓴다. 정책 계산이 실패해서 다음 번에 힘을 뺀다
   double last_policy_ = 0;        // 제어 스레드만 쓴다. 직전에 정책을 돌린 시각
+  std::unique_ptr<OnnxModel> getup_model_;  // 일어나기 정책 파일. 읽지 못했으면 비어 있고 넘어진 뒤 일어나지 않는다
+  GetUp getup_;                   // 제어 스레드만 쓴다
   std::unique_ptr<StateIndicator> indicator_;
 
   std::mutex mutex_;  // measured_, inputs_, received_를 지킨다
@@ -90,6 +95,9 @@ class Runner {
   std::atomic<bool> kicking_{false};
   std::atomic<int> policy_failures_{0}, falls_{0};
   std::atomic<float> fall_roll_{0.f}, fall_pitch_{0.f};
+  std::atomic<int> getup_starts_{0}, getup_ends_{0}, getup_fails_{0};  // 일어나기를 시작한, 끝낸, 실패한 횟수
+  std::atomic<int> getup_try_{0};                                      // 이번에 넘어진 뒤 몇 번째 시도인지
+  std::atomic<double> getup_seconds_{0.0};                             // 방금 끝나거나 실패한 시도에 걸린 시간
 
   // 아래는 만들어지는 순간부터 다른 스레드가 위의 값을 쓰기 시작하므로 마지막에 둔다.
   ModeClient mode_client_;

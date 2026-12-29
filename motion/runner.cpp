@@ -27,6 +27,20 @@ StateSettings stateSettings(const Config& config) {
   s.fall_angle_rad = config.fall_angle_deg * kToRad;
   s.fall_confirm_s = config.fall_confirm_s;
   s.fall_hold_s = config.fall_hold_s;
+  s.getup_still_gyro = config.getup_still_gyro_dps * kToRad;
+  s.getup_max_tries = config.getup_max_tries;
+  s.fallen_upright_s = config.fallen_upright_s;
+  return s;
+}
+
+// 설정 파일의 일어나기 값을 일어나기 정책이 쓰는 단위(rad, 초)로 옮긴다.
+GetUpSettings getUpSettings(const Config& config) {
+  GetUpSettings s;
+  s.done_tilt_rad = config.getup_done_tilt_deg * kToRad;
+  s.done_gyro = config.getup_done_gyro_dps * kToRad;
+  s.done_leg_rad = config.getup_done_leg_deg * kToRad;
+  s.done_hold_s = config.getup_done_hold_s;
+  s.timeout_s = config.getup_timeout_s;
   return s;
 }
 
@@ -50,11 +64,14 @@ Runner::Runner(const Config& config, const TopicNames& topics)
       machine_(stateSettings(config)),
       command_source_(commandSettings(config)),
       policy_([this](const float* input, float* output) { return model_ && model_->run(input, output); }),
+      getup_([this](const float* input, float* output) { return getup_model_ && getup_model_->run(input, output); },
+             getUpSettings(config)),
       joint_states_([this](const JointState* state) { onJointState(state); }),
       buttons_(config.button_topic, [this](int button, int event) { onButton(button, event); }) {
   // 여기까지 만들어진 수신 스레드(관절 상태, 버튼)는 5번 코어를 쓴다. 이제부터 만드는 것은 0~3번을 쓴다.
   useCores(kOtherCores);
   commander_.setPolicyBlend(config.policy_blend_s);
+  commander_.setGetUp(&getup_);
 
   // 정책 파일은 여기서 한 번 읽는다. 읽지 못해도 계속 켜 두고, WALK만 듣지 않는다.
   std::string error;
@@ -63,6 +80,13 @@ Runner::Runner(const Config& config, const TopicNames& topics)
     logLine("정책 파일을 읽었습니다: %s", config.policy_file.c_str());
   } else {
     logLine("주의: 정책 파일을 읽지 못해 WALK가 동작하지 않습니다. %s", error.c_str());
+  }
+  // 일어나기 정책 파일도 한 번 읽는다. 읽지 못해도 계속 켜 두고, 넘어진 뒤 일어나지만 않는다.
+  getup_model_ = OnnxModel::load(config.getup_file, kGetUpInputs, kGetUpOutputs, &error);
+  if (getup_model_) {
+    logLine("일어나기 정책 파일을 읽었습니다: %s", config.getup_file.c_str());
+  } else {
+    logLine("주의: 일어나기 정책 파일을 읽지 못해 넘어진 뒤 일어나지 않습니다. %s", error.c_str());
   }
 
   // 조이스틱과 토픽. 받은 값과 시각만 적어 두고, 제어 스레드가 깨어날 때 가져간다.
@@ -157,6 +181,9 @@ void Runner::controlLoop() {
   double last_state = 0, last_send = 0;
   bool policy_started = false;         // 이번 정책 실행에서 정책을 시작했다
   StepTimer policy_timer(kPolicyDt);   // 정책을 20 ms마다 한 번 돌린다
+  bool getup_started = false;          // 이번 일어나기 시도에서 정책을 시작했다
+  StepTimer getup_timer(kGetUpDt);     // 일어나기 정책도 20 ms마다 한 번 돌린다
+  double getup_since = 0;              // 이번 시도를 시작한 시각
 
   while (!finished_) {
     Measured m;
@@ -186,6 +213,14 @@ void Runner::controlLoop() {
     sensors.roll = m.joints.roll;
     sensors.pitch = m.joints.pitch;
     sensors.gyro = m.joints.gyro;
+    // 일어나기 신호. rb를 누른 순간을 놓치지 않으려고 매번 본다. 넘어져 누운 상태에서만 쓰인다(motion/motion_state).
+    const GetUpSignal signal = command_source_.getUpSignal(received.joystick, received.topics, t);
+    sensors.getup_ready = getup_model_ != nullptr;
+    sensors.getup_allowed = signal.allowed;
+    sensors.getup_pressed = signal.pressed;
+    // 이번 시도를 시작한 뒤의 결과만 넘긴다. 앞 시도의 "다 일어남"이 남아 있으면 시작하자마자 걷기로 넘어가 버린다.
+    sensors.getup_done = getup_started && getup_.done();
+    sensors.getup_failed = getup_started && getup_.failed();
 
     for (const auto& input : inputs) machine_.onButton(input.button, input.event, input.time);
     const MotionState state = stopping_ ? MotionState::kEmergency : machine_.update(sensors, t);
@@ -199,6 +234,19 @@ void Runner::controlLoop() {
         fall_pitch_ = m.joints.pitch;
         ++falls_;
       }
+      if (shown == MotionState::kGetUp && getup_started) {  // 일어나기가 끝났다: 걷기로 넘어갔거나, 실패해 다시 힘을 뺀다
+        getup_seconds_ = t - getup_since;
+        if (state == MotionState::kPolicy) ++getup_ends_;
+        if (state == MotionState::kFall) ++getup_fails_;
+      }
+      // 몇 번째 시도인지는 넘어짐 ↔ 넘어져 누움 ↔ 일어나기를 오가는 동안에만 이어 센다 (motion_state와 같다).
+      if (state == MotionState::kGetUp) {
+        getup_try_ = getup_try_ + 1;
+        ++getup_starts_;
+      } else if (state != MotionState::kFall && state != MotionState::kFallen) {
+        getup_try_ = 0;
+      }
+      getup_started = false;
       policy_started = false;
       command_from_ = 0;
       kicking_ = false;
@@ -216,6 +264,17 @@ void Runner::controlLoop() {
         policy_started = true;
       }
       if (policy_timer.due(t)) policyStep(m, received, t);  // 밀려도 몰아서 돌리지 않는다 (motion/step_timer.h)
+    }
+
+    // 일어나기도 20 ms마다 한 번 돌린다. 그 사이에는 같은 목표로, 매번 새로 잰 각도에 맞춰 명령을 다시 만든다(motion/getup).
+    if (state == MotionState::kGetUp && fresh) {
+      if (!getup_started) {
+        getup_.start();
+        getup_timer.start(t);
+        getup_since = t;
+        getup_started = true;
+      }
+      if (getup_timer.due(t)) getUpStep(m);
     }
 
     commands_.send(commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t));
@@ -268,6 +327,17 @@ void Runner::policyStep(const Measured& m, const Received& received, double t) {
   kicking_ = policy_.kicking();
 }
 
+// 일어나기 정책을 한 번 돌린다. 계산이 실패하면 GetUp이 실패로 기억하고, 다음 번 상태 판단에서 힘을 뺀다.
+void Runner::getUpStep(const Measured& m) {
+  GetUpInputs in;
+  in.q = m.joints.q;
+  in.dq = m.joints.dq;
+  in.roll = m.joints.roll;
+  in.pitch = m.joints.pitch;
+  in.gyro = m.joints.gyro;
+  getup_.step(in);
+}
+
 // 준비 자세 값을 파일에서 다시 읽는다. 힘 없음에 들어올 때마다 부르므로, 값을 고친 뒤 프로그램을 다시 켜지 않아도 된다.
 // 힘 없는 명령을 보낸 뒤에 부른다. 그래서 파일을 읽느라 다음 명령이 잠깐 늦어도 괜찮다.
 void Runner::loadPrepare() {
@@ -296,7 +366,7 @@ void Runner::report(double seconds) {
 
 // 제어 스레드가 적어 둔 변화를 로그에 쓴다. run()이 0.05초마다 부른다.
 void Runner::reportChanges() {
-  static int from = 0, failures = 0, falls = 0;
+  static int from = 0, failures = 0, falls = 0, getup_starts = 0, getup_ends = 0, getup_fails = 0;
   static bool kicking = false;
   static const char* const kFrom[] = {"없음 (0 0 0)", "조이스틱", "토픽"};
 
@@ -314,6 +384,19 @@ void Runner::reportChanges() {
   if (now_failures != failures) {
     logLine("주의: 정책 계산이 실패해 힘을 뺍니다.");
     failures = now_failures;
+  }
+  const int now_starts = getup_starts_, now_ends = getup_ends_, now_fails = getup_fails_;
+  if (now_starts != getup_starts) {
+    logLine("일어나기 시작 (%d번째)", getup_try_.load());
+    getup_starts = now_starts;
+  }
+  if (now_ends != getup_ends) {
+    logLine("일어나기 끝 (%.1f초). 걷기 정책으로 넘깁니다.", getup_seconds_.load());
+    getup_ends = now_ends;
+  }
+  if (now_fails != getup_fails) {
+    logLine("일어나기 실패 (%.1f초). 힘을 뺍니다.", getup_seconds_.load());
+    getup_fails = now_fails;
   }
   const int now_falls = falls_;
   if (now_falls != falls) {

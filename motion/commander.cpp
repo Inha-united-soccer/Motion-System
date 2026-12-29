@@ -8,6 +8,7 @@
 
 void Commander::enter(MotionState state, const JointArray& measured, double now) {
   const bool from_policy = state_ == MotionState::kPolicy && sent_valid_;
+  const bool from_getup = state_ == MotionState::kGetUp;
   state_ = state;
   sent_valid_ = false;
   if (state == MotionState::kPrepare && settings_) {
@@ -18,6 +19,12 @@ void Commander::enter(MotionState state, const JointArray& measured, double now)
     policy_since_ = now;
     policy_from_ = measured;
     policy_target_ = Policy::startPose();  // 예전에 정책이 낸 목표는 잊는다
+    if (from_getup) {
+      // 일어난 직후에는 기본 자세로 옮기지 않고 바로 정책에 맡긴다. 위치 제어만으로 자세를 옮기면 넘어진다
+      // (시뮬레이션에서 절반이 넘어졌다). 정책의 첫 목표가 오기 전까지는 지금 각도를 정책의 kp, kd로 붙잡는다.
+      policy_since_ = now - policy_blend_s_;
+      policy_target_.q = measured;
+    }
   } else if (state == MotionState::kFall) {
     fall_.start(measured, now);
   }
@@ -46,10 +53,12 @@ JointCommand Commander::command(const JointArray& measured, float roll, float pi
     }
     case MotionState::kFall:
       return fall_.command(measured, roll, pitch, now);
+    case MotionState::kGetUp:
+      if (getup_) return getup_->command(measured);
+      break;
     case MotionState::kEmergency:
     case MotionState::kLimp:
     case MotionState::kFallen:
-    case MotionState::kGetUp:
       break;
   }
   return limpCommand(measured);
