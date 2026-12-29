@@ -53,6 +53,25 @@ int main() {
   }
   CHECK(failed(no_mode, start + SimTime::kModeTimeout));
 
+  SimTime startup;
+  startup.observe(start);
+  startup.mode();
+  startup.request();
+  CHECK(startup.sample());
+  startup.firstLimp();
+  CHECK(!startup.sample() && !startup.active());
+  CHECK(!failed(startup, start + 334'060'000));
+  CHECK(startup.sample());
+  startup.activate();
+  CHECK(startup.active() && startup.max_gap == 0);
+  CHECK(failed(startup, start + 434'060'000));
+  SimTime no_feedback;
+  no_feedback.observe(start);
+  no_feedback.mode();
+  CHECK(no_feedback.sample());
+  no_feedback.firstLimp();
+  CHECK(failed(no_feedback, start + SimTime::kFirstFeedbackTimeout));
+
   SimTime no_reply;
   no_reply.observe(start);
   no_reply.request();

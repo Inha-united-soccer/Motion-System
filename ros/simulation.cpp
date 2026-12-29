@@ -28,7 +28,7 @@ JointState decode(const booster_interface::msg::LowState& sample) {
 }  // namespace
 
 Simulation::Simulation(const Config& config, const TopicNames& names)
-    : Node("studio_motion"), runner_(config) {
+    : Node("studio_motion", rclcpp::NodeOptions().enable_rosout(false)), runner_(config) {
   if (!get_parameter("use_sim_time").as_bool()) throw std::runtime_error("Studio motion requires use_sim_time");
   rpc_ = create_client<Rpc>("/booster_rpc_service");
   commands_ = create_publisher<LowCmd>("/joint_ctrl", 1);
@@ -116,17 +116,32 @@ void Simulation::receive(const LowState& sample) {
     if (active_) throw std::runtime_error("Lost simulated Custom mode");
     return;
   }
+  // 첫 발행에서 DDS 연결이 늦어져도 다음의 새 표본 전에는 준비 자세로 가지 않는다.
+  const bool first = !active_;
+  const auto check_start = std::chrono::steady_clock::now();
   if (count_publishers("/joint_ctrl") != 1) throw std::runtime_error("Multiple joint command writers");
+  const auto checked = std::chrono::steady_clock::now();
   active_ = true;
-  clock.activate();
+  if (!first && !clock.active()) clock.activate();
   const auto previous = runner_.shown_;
   const auto command = runner_.controlStep(measured_, received_, sensors, t);
   if (!command || runner_.shown_ == MotionState::kEmergency) throw std::runtime_error("Unconfirmed Custom transition");
   if (runner_.policy_failed_) throw std::runtime_error("Invalid walk_kick inference");
+  if (first) {
+    if (runner_.shown_ != MotionState::kLimp) throw std::runtime_error("Expected initial simulated limp");
+    clock.firstLimp();
+  }
+  const auto before_write = std::chrono::steady_clock::now();
+  publish(*command);
+  const auto written = std::chrono::steady_clock::now();
+  report(runner_.shown_ == MotionState::kPolicy && clock.steps > 0);
+  if (first) {
+    const auto elapsed = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    RCLCPP_INFO(get_logger(), "first_limp graph_ms=%.3f command_ms=%.3f report_ms=%.3f",
+                elapsed(check_start, checked), elapsed(before_write, written), elapsed(written, std::chrono::steady_clock::now()));
+  }
   if (runner_.shown_ != previous)
     RCLCPP_INFO(get_logger(), "state=%d sim_ns=%ld", static_cast<int>(runner_.shown_), clock.ns());
-  publish(*command);
-  report(runner_.shown_ == MotionState::kPolicy && clock.steps > 0);
 }
 
 void Simulation::publish(const JointCommand& command) {

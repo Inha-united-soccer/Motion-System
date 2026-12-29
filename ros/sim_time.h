@@ -8,6 +8,8 @@
 class SimTime {
  public:
   static constexpr int64_t kStateTimeout = 100'000'000;
+  // Custom 진입 직후 지지대 위에서 보낸 첫 힘 없음 명령에만 적용한다.
+  static constexpr int64_t kFirstFeedbackTimeout = 500'000'000;
   static constexpr int64_t kModeTimeout = 2'000'000'000;
   static constexpr int64_t kPeriod = 20'000'000;
 
@@ -15,8 +17,10 @@ class SimTime {
     if (ns < clock_) throw std::runtime_error("Simulation clock rewound");
     clock_ = ns;
     if (active_ && ns - sample_ >= kStateTimeout) throw std::runtime_error("Simulation LowState timeout");
-    if (active_ && !modeFresh()) throw std::runtime_error("Simulation mode timeout");
-    if (requested_ >= 0 && !active_ && ns - requested_ >= kModeTimeout)
+    if (first_limp_ >= 0 && !active_ && ns - first_limp_ >= kFirstFeedbackTimeout)
+      throw std::runtime_error("Simulation first LowState feedback timeout");
+    if ((active_ || first_limp_ >= 0) && !modeFresh()) throw std::runtime_error("Simulation mode timeout");
+    if (requested_ >= 0 && first_limp_ < 0 && !active_ && ns - requested_ >= kModeTimeout)
       throw std::runtime_error("Simulation Custom response timeout");
   }
   void mode() { mode_ = clock_; }
@@ -28,7 +32,18 @@ class SimTime {
     sample_ = clock_;
     return true;
   }
-  void activate() { active_ = true; }
+  // 첫 DDS 쓰기 전의 표본으로는 관절 감시를 시작하지 않는다. 두 번째 명령부터는
+  // 정책 준비 여부와 상관없이 매 표본에 100 ms를 적용하며, 다시 기동 상태로 돌아갈 수 없다.
+  void firstLimp() {
+    if (active_ || first_limp_ >= 0 || !sample_ || sample_ != clock_)
+      throw std::logic_error("Invalid initial limp command");
+    first_limp_ = sample_;
+  }
+  void activate() {
+    if (first_limp_ >= 0 && sample_ <= first_limp_) throw std::logic_error("Expected fresh device feedback");
+    active_ = true;
+  }
+  bool active() const { return active_; }
   double seconds() const { return static_cast<double>(clock_) * 1e-9; }
   int64_t ns() const { return clock_; }
 
@@ -47,5 +62,5 @@ class SimTime {
 
  private:
   bool active_ = false;
-  int64_t clock_ = 0, sample_ = 0, next_ = 0, requested_ = -1, mode_ = -1;
+  int64_t first_limp_ = -1, clock_ = 0, sample_ = 0, next_ = 0, requested_ = -1, mode_ = -1;
 };
