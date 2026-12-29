@@ -122,7 +122,11 @@ void Simulation::receive(const LowState& sample) {
   if (count_publishers("/joint_ctrl") != 1) throw std::runtime_error("Multiple joint command writers");
   const auto checked = std::chrono::steady_clock::now();
   active_ = true;
-  if (!first && !clock.active()) clock.activate();
+  if (!first && !clock.active()) {
+    clock.activate();
+    RCLCPP_INFO(get_logger(), "fresh_feedback sim_ns=%ld first_gap_ns=%ld samples=%lu writes=%lu",
+                clock.ns(), clock.initialGap(), samples_, writes_);
+  }
   const auto previous = runner_.shown_;
   const auto command = runner_.controlStep(measured_, received_, sensors, t);
   if (!command || runner_.shown_ == MotionState::kEmergency) throw std::runtime_error("Unconfirmed Custom transition");
@@ -142,6 +146,11 @@ void Simulation::receive(const LowState& sample) {
   }
   if (runner_.shown_ != previous)
     RCLCPP_INFO(get_logger(), "state=%d sim_ns=%ld", static_cast<int>(runner_.shown_), clock.ns());
+  if (first) {
+    // DDS 쓰기와 최초 상태 보고 중에도 다른 스레드에서 /clock이 진행된다.
+    stamp();
+    clock.limpPublished();
+  }
 }
 
 void Simulation::publish(const JointCommand& command) {

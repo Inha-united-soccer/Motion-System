@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 
 // ROS 시간은 멈출 수 있다. 정지 중에는 센서의 수명과 다음 추론 시각도 그대로 둔다.
 class SimTime {
@@ -16,9 +17,10 @@ class SimTime {
   void observe(int64_t ns) {
     if (ns < clock_) throw std::runtime_error("Simulation clock rewound");
     clock_ = ns;
-    if (active_ && ns - sample_ >= kStateTimeout) throw std::runtime_error("Simulation LowState timeout");
+    if (active_ && ns - sample_ >= kStateTimeout)
+      timeout("Simulation LowState timeout", sample_, kStateTimeout);
     if (first_limp_ >= 0 && !active_ && ns - first_limp_ >= kFirstFeedbackTimeout)
-      throw std::runtime_error("Simulation first LowState feedback timeout");
+      timeout("Simulation first LowState feedback timeout", first_limp_, kFirstFeedbackTimeout);
     if ((active_ || first_limp_ >= 0) && !modeFresh()) throw std::runtime_error("Simulation mode timeout");
     if (requested_ >= 0 && first_limp_ < 0 && !active_ && ns - requested_ >= kModeTimeout)
       throw std::runtime_error("Simulation Custom response timeout");
@@ -28,6 +30,15 @@ class SimTime {
   void request() { requested_ = clock_; }
   bool sample() {
     if (clock_ == sample_) return false;
+    // 처음 쓸 때 executor가 한동안 멈추면 대기열에 남은 센서와 /clock이
+    // 엇갈릴 수 있다. 발행이 끝난 다음 두 시각 연속으로 새 표본이 있어야 한다.
+    if (first_limp_ >= 0 && !active_) {
+      if (written_ < 0 || clock_ <= written_ || clock_ == candidate_) return false;
+      if (candidate_ < 0 || clock_ - candidate_ >= kStateTimeout) {
+        candidate_ = clock_;
+        return false;
+      }
+    }
     if (active_) max_gap = std::max(max_gap, clock_ - sample_);
     sample_ = clock_;
     return true;
@@ -39,8 +50,15 @@ class SimTime {
       throw std::logic_error("Invalid initial limp command");
     first_limp_ = sample_;
   }
+  // 발행을 마치고 /clock을 다시 읽은 직후에만 부른다. 500 ms 제한은 연장하지 않는다.
+  void limpPublished() {
+    if (first_limp_ < 0 || written_ >= 0 || active_) throw std::logic_error("Unexpected initial publication");
+    written_ = clock_;
+  }
+  int64_t initialGap() const { return sample_ - first_limp_; }
   void activate() {
-    if (first_limp_ >= 0 && sample_ <= first_limp_) throw std::logic_error("Expected fresh device feedback");
+    if (first_limp_ >= 0 && (candidate_ < 0 || sample_ <= candidate_ || sample_ != clock_))
+      throw std::logic_error("Expected fresh device feedback");
     active_ = true;
   }
   bool active() const { return active_; }
@@ -61,6 +79,12 @@ class SimTime {
   uint64_t steps = 0, missed = 0;
 
  private:
+  [[noreturn]] void timeout(const char* reason, int64_t from, int64_t limit) const {
+    throw std::runtime_error(std::string(reason) + ": sim_ns=" + std::to_string(clock_) +
+        " previous_ns=" + std::to_string(from) + " gap_ns=" + std::to_string(clock_ - from) +
+        " limit_ns=" + std::to_string(limit));
+  }
   bool active_ = false;
+  int64_t written_ = -1, candidate_ = -1;
   int64_t first_limp_ = -1, clock_ = 0, sample_ = 0, next_ = 0, requested_ = -1, mode_ = -1;
 };

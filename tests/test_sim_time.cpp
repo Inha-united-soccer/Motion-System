@@ -61,15 +61,27 @@ int main() {
   startup.firstLimp();
   CHECK(!startup.sample() && !startup.active());
   CHECK(!failed(startup, start + 334'060'000));
-  CHECK(startup.sample());
+  startup.limpPublished();
+  CHECK(!startup.sample());  // 첫 쓰기 중 대기하던 표본
+  startup.observe(start + 336'000'000);
+  CHECK(!startup.sample() && !startup.sample());
+  CHECK(!startup.active());  // 같은 시각에 들어온 표본은 중복이다
+  startup.observe(start + 446'000'000);
+  CHECK(!startup.sample());  // 적체된 시계가 뒤늦게 따라잡은 경우 한 번 더 확인
+  startup.observe(start + 448'000'000);
+  CHECK(startup.sample() && startup.initialGap() == 448'000'000);
   startup.activate();
   CHECK(startup.active() && startup.max_gap == 0);
-  CHECK(failed(startup, start + 434'060'000));
+  CHECK(failed(startup, start + 548'000'000));
   SimTime no_feedback;
   no_feedback.observe(start);
   no_feedback.mode();
   CHECK(no_feedback.sample());
   no_feedback.firstLimp();
+  no_feedback.observe(start + 490'000'000);
+  no_feedback.limpPublished();
+  no_feedback.observe(start + 498'000'000);
+  CHECK(!no_feedback.sample());
   CHECK(failed(no_feedback, start + SimTime::kFirstFeedbackTimeout));
 
   SimTime no_reply;
