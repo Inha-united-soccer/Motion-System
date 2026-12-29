@@ -61,4 +61,37 @@ int main() {
   { CommandSource s({}); auto c = s.choose(Joystick{}, goal(3e38f, 3e38f, 0, 9.9), 0, 10);
     CHECK(std::isfinite(c.x) && c.x > 100 && near(c.x / c.y, 1) && std::isfinite(std::hypot(c.x, c.y) * 4));
     c = s.choose(Joystick{}, goal(-3e38f, 1e30f, 0, 9.9), 0, 10); CHECK(c.x < -100 && std::fabs(c.y) < 1e-3f); }
+  // ---- 일어나기 신호 ----
+  // BT의 허락: 최근(0.5초 안)에 온 goal의 angular.x가 켜져 있어야 한다. 걷기·킥 값은 보지 않는다
+  { CommandSource s({}); TopicInput t = goal(0, 0, 0, 9.9); CHECK(!s.getUpSignal(Joystick{}, t, 10).allowed);
+    t.goal_getup = true; CHECK(s.getUpSignal(Joystick{}, t, 10).allowed);
+    t.goal_time = 9.5; CHECK(s.getUpSignal(Joystick{}, t, 10).allowed);
+    t.goal_time = 9.49; CHECK(!s.getUpSignal(Joystick{}, t, 10).allowed);       // 0.5초 넘게 끊겼다
+    t.goal_time = -1; CHECK(!s.getUpSignal(Joystick{}, t, 10).allowed);         // 받은 적이 없다
+    t.goal_time = 10.2; CHECK(!s.getUpSignal(Joystick{}, t, 10).allowed);       // 지금보다 앞선 시각은 믿지 않는다
+    t = goal(NAN, 3e38f, NAN, 9.9); t.goal_getup = true; t.goal_kick = true; CHECK(s.getUpSignal(Joystick{}, t, 10).allowed);
+    CHECK(!s.getUpSignal(Joystick{}, t, 10).pressed); }
+  { CommandSettings c; c.timeout_s = 1.0; CommandSource s(c); TopicInput t = goal(0, 0, 0, 9.2); t.goal_getup = true;
+    CHECK(s.getUpSignal(Joystick{}, t, 10).allowed); }                           // 시간 제한은 설정을 따른다
+  // 조이스틱 rb: 누른 순간에만 한 번
+  { CommandSource s({}); Joystick j = joy(0, 0); CHECK(!s.getUpSignal(j, none, 1).pressed);
+    j.rb = true; CHECK(s.getUpSignal(j, none, 1.002).pressed);                  // 누른 순간
+    CHECK(!s.getUpSignal(j, none, 1.004).pressed && !s.getUpSignal(j, none, 3).pressed);   // 누르고 있는 동안에는 아니다
+    j.rb = false; CHECK(!s.getUpSignal(j, none, 3.1).pressed);
+    j.rb = true; CHECK(s.getUpSignal(j, none, 3.2).pressed);                    // 뗐다 다시 누르면 다시
+    CHECK(!s.getUpSignal(j, none, 3.2).allowed); }                              // 허락(BT)과는 따로이다
+  { CommandSource s({}); Joystick j; j.rb = true; CHECK(!s.getUpSignal(j, none, 1).pressed); }   // 연결되지 않은 조이스틱
+  // 검토할 것 4: rb가 눌린 채로 연결되면 누른 순간이 아니다. 뗐다 다시 눌러야 한다
+  { CommandSource s({}); Joystick j; j.rb = true; s.getUpSignal(j, none, 1);
+    j.connected = true; CHECK(!s.getUpSignal(j, none, 1.1).pressed && !s.getUpSignal(j, none, 1.2).pressed);
+    j.rb = false; s.getUpSignal(j, none, 1.3); j.rb = true; CHECK(s.getUpSignal(j, none, 1.4).pressed); }
+  { CommandSource s({}); Joystick j = joy(0, 0); s.getUpSignal(j, none, 0.9); j.rb = true; CHECK(s.getUpSignal(j, none, 1).pressed);   // 누른 채로 끊겼다 다시 연결
+    j.connected = false; s.getUpSignal(j, none, 2); j.connected = true; CHECK(!s.getUpSignal(j, none, 3).pressed); }
+  { CommandSource s({}); Joystick j = joy(0, 0); CHECK(!s.getUpSignal(j, none, 1).pressed);                // 처음 본 순간부터 눌려 있었다
+    CommandSource s2({}); j.rb = true; CHECK(!s2.getUpSignal(j, none, 1).pressed); }
+  // reset()을 불러도 누르고 있는 rb가 다시 "누른 순간"이 되지 않는다
+  { CommandSource s({}); Joystick j = joy(0, 0); s.getUpSignal(j, none, 1); j.rb = true; CHECK(s.getUpSignal(j, none, 1.1).pressed);
+    s.reset(); CHECK(!s.getUpSignal(j, none, 1.2).pressed); }
+  // rb는 걷기·킥 명령에 영향이 없다
+  { CommandSource s({}); Joystick j = joy(0, 0); j.rb = true; auto c = s.choose(j, none, 0, 10); CHECK(!c.kick && c.x == 0 && s.source() == CommandSource::Source::kNone); }
 }

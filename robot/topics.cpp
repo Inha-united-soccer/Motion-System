@@ -113,7 +113,7 @@ struct TopicListener::Impl {
         goal(listen<Goal>(names.goal, static_cast<bool>(h.goal),
                           [handler = h.goal](const Goal& m) {  // 숫자가 아닌 값은 parseGoalMessage가 이미 버렸다
                             const GoalMessage& g = m.value;
-                            handler(narrow(g.x), narrow(g.y), narrow(g.theta), g.kick);
+                            handler(narrow(g.x), narrow(g.y), narrow(g.theta), g.kick, g.getup);
                           })),
         head(listen<Vector3>(names.head, static_cast<bool>(h.head), [handler = h.head](const Vector3& m) {
           if (finite(m.x(), m.y(), m.z()))

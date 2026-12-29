@@ -17,7 +17,7 @@ struct Config {
   double policy_blend_s = 1.0;     // WALK를 누른 뒤 정책의 기본 자세로 옮기는 시간(초)
   double command_timeout_s = 0.5;  // 목표·킥 토픽이 이만큼(초) 안 오면 없는 것으로 본다
   double head_timeout_s = 2.0;     // 머리 토픽이 이만큼(초) 안 오면 없는 것으로 본다
-  std::string joy_kick_button = "lb";  // lb, rb, lt, rt
+  std::string joy_kick_button = "lb";  // lb, lt, rt. rb는 일어나기 신호이다
   float joy_deadzone = 0.1f, joy_kick_deadzone = 0.3f;
   float joy_max_x = 1, joy_max_y = 1, joy_max_theta = 1;  // 스틱을 끝까지 밀었을 때의 목표 (m, m, rad)
   float fall_angle_deg = 45;                               // 정책 실행 중 이보다 기울면 넘어진 것이다

@@ -11,7 +11,8 @@ class TopicListener {
   // 모두 SDK의 수신 스레드에서 불린다. 숫자가 아닌 값이 든 토픽은 버린다. 비어 있는 handler는 받지 않는다.
   struct Handlers {
     std::function<void(float x, float y, float confidence)> ball;    // vision_interface/msg/Ball
-    std::function<void(float x, float y, float theta, bool kick)> goal;  // geometry_msgs/msg/Twist. 걷기와 킥 (robot/goal_message.h)
+    // geometry_msgs/msg/Twist. 걷기와 킥, 일어나기 허락 (robot/goal_message.h)
+    std::function<void(float x, float y, float theta, bool kick, bool getup)> goal;
     std::function<void(float x, float y, float z)> head;              // geometry_msgs/msg/Vector3. y = pitch, z = yaw
   };
 

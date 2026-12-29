@@ -22,8 +22,16 @@ int main() {
   { const auto b = twist(0, 0, 0.5, 0, 0, 0); CHECK(parseGoalMessage(b.data(), b.size(), &g) && g.kick); }
   { const auto b = twist(0, 0, 0.49, 0, 0, 0); CHECK(parseGoalMessage(b.data(), b.size(), &g) && !g.kick); }
   { const auto b = twist(0, 0, -1, 0, 0, 0); CHECK(parseGoalMessage(b.data(), b.size(), &g) && !g.kick); }
-  // 쓰지 않는 칸(angular.x, angular.y)은 무엇이 와도 상관없다
-  { const auto b = twist(2, 3, 0, 9, -9, 1); CHECK(parseGoalMessage(b.data(), b.size(), &g) && g.x == 2 && g.y == 3 && g.theta == 1 && !g.kick); }
+  // 일어나기 허락: angular.x가 0.5 이상이면 켬이다. 걷기·킥 값과 따로 읽는다
+  { const auto b = twist(0, 0, 0, 1.0, 0, 0); CHECK(parseGoalMessage(b.data(), b.size(), &g) && g.getup && !g.kick && g.x == 0); }
+  { const auto b = twist(0, 0, 0, 0.5, 0, 0); CHECK(parseGoalMessage(b.data(), b.size(), &g) && g.getup); }
+  { const auto b = twist(0, 0, 0, 0.49, 0, 0); CHECK(parseGoalMessage(b.data(), b.size(), &g) && !g.getup); }
+  { const auto b = twist(1, 2, 1, 0, 0, 0.3); CHECK(parseGoalMessage(b.data(), b.size(), &g) && !g.getup && g.kick); }   // 안 채우면 0이므로 끔
+  { const auto b = twist(1, 2, 1, 1, 0, 0.3); CHECK(parseGoalMessage(b.data(), b.size(), &g) && g.getup && g.kick && g.x == 1 && g.theta == 0.3); }
+  { const auto b = twist(0, 0, 0, -1, 0, 0); CHECK(parseGoalMessage(b.data(), b.size(), &g) && !g.getup); }
+  // 쓰지 않는 칸(angular.y)은 무엇이 와도 상관없다
+  { const auto b = twist(2, 3, 0, 0, -9, 1); CHECK(parseGoalMessage(b.data(), b.size(), &g) && g.x == 2 && g.y == 3 && g.theta == 1 && !g.kick && !g.getup); }
+  { const auto b = twist(2, 3, 0, 0, NAN, 1); CHECK(parseGoalMessage(b.data(), b.size(), &g) && g.x == 2); }
   // 큰 값도 그대로 읽는다. 크기 제한은 없다
   { const auto b = twist(12.5, -30, 0, 0, 0, 40); CHECK(parseGoalMessage(b.data(), b.size(), &g) && g.x == 12.5 && g.y == -30 && g.theta == 40); }
   // big-endian
@@ -34,6 +42,8 @@ int main() {
   { const auto b = twist(0, INFINITY, 0, 0, 0, 0); CHECK(!parseGoalMessage(b.data(), b.size(), &g)); }
   { const auto b = twist(0, 0, NAN, 0, 0, 0); CHECK(!parseGoalMessage(b.data(), b.size(), &g)); }
   { const auto b = twist(0, 0, 0, 0, 0, NAN); CHECK(!parseGoalMessage(b.data(), b.size(), &g)); }
+  { const auto b = twist(0, 0, 0, NAN, 0, 0); CHECK(!parseGoalMessage(b.data(), b.size(), &g)); }       // 일어나기 허락이 숫자가 아니어도 버린다
+  { const auto b = twist(0, 0, 0, INFINITY, 0, 0); CHECK(!parseGoalMessage(b.data(), b.size(), &g)); }
   // 버린 메시지는 앞서 읽은 값을 바꾸지 않는다
   { const auto good = twist(1, 2, 0, 0, 0, 3); parseGoalMessage(good.data(), good.size(), &g);
     const auto bad = twist(7, 7, 0, 0, 0, NAN); CHECK(!parseGoalMessage(bad.data(), bad.size(), &g) && g.x == 1 && g.theta == 3); }

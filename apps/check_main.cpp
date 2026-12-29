@@ -144,7 +144,7 @@ int checkTopics(const TopicNames& names) {
   struct Seen {
     int count = 0;
     float a = 0, b = 0, c = 0;
-    bool kick = false;
+    bool kick = false, getup = false;
   };
   std::mutex mutex;
   Seen ball, goal, head;
@@ -159,13 +159,14 @@ int checkTopics(const TopicNames& names) {
   };
   TopicListener::Handlers handlers;
   handlers.ball = store(&ball);
-  handlers.goal = [&mutex, &goal](float x, float y, float theta, bool kick) {
+  handlers.goal = [&mutex, &goal](float x, float y, float theta, bool kick, bool getup) {
     std::lock_guard<std::mutex> lock(mutex);
     ++goal.count;
     goal.a = x;
     goal.b = y;
     goal.c = theta;
     goal.kick = kick;
+    goal.getup = getup;
   };
   handlers.head = store(&head);
   TopicListener listener(names, handlers);
@@ -187,7 +188,10 @@ int checkTopics(const TopicNames& names) {
     std::printf("\n");
     show("공  ", names.ball, ball, "x %.2f y %.2f conf %.2f");
     // 걷기와 킥은 한 토픽이다. 킥이면 theta가 찰 방향이고 x, y는 쓰지 않는다.
-    show("명령", names.goal, goal, goal.kick ? "킥  (x %.2f y %.2f) 찰 방향 %.2f" : "걷기 x %.2f y %.2f theta %.2f");
+    // 줄 끝의 "허락"은 일어나기 허락(angular.x)이다. 켬이면 넘어졌을 때 스스로 일어난다.
+    show("명령", names.goal, goal,
+         goal.kick ? (goal.getup ? "킥  (x %.2f y %.2f) 찰 방향 %.2f  허락 켬" : "킥  (x %.2f y %.2f) 찰 방향 %.2f  허락 끔")
+                   : (goal.getup ? "걷기 x %.2f y %.2f theta %.2f  허락 켬" : "걷기 x %.2f y %.2f theta %.2f  허락 끔"));
     show("머리", names.head, head, "(x %.0f) pitch %.2f yaw %.2f");
     std::fflush(stdout);
     ball.count = goal.count = head.count = 0;

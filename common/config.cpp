@@ -39,7 +39,8 @@ bool readValue(const std::string& name, std::istream& in, Config* c) {
   if (name == "head_timeout_s") return readNumber(in, 0.1, 10.0, &c->head_timeout_s);
   if (name == "joy_kick_button") {
     std::string button;
-    if (!(in >> button) || (button != "lb" && button != "rb" && button != "lt" && button != "rt")) return false;
+    // rb는 일어나기 신호라 킥 버튼으로 쓸 수 없다 (motion/command_source의 getUpSignal).
+    if (!(in >> button) || (button != "lb" && button != "lt" && button != "rt")) return false;
     c->joy_kick_button = button;
     return true;
   }

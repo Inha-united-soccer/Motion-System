@@ -16,6 +16,9 @@ int main() {
   // 3단계: 정책, 조이스틱, 넘어짐 설정
   CHECK(parse("", &e)->policy_file == "models/walk_kick.onnx" && !parse("led_fall 9 8 7\n", &e));  // 넘어짐의 색은 따로 없다
   CHECK(parse("joy_kick_button lt\n", &e)->joy_kick_button == "lt" && !parse("joy_kick_button a\n", &e));
+  // rb는 일어나기 신호라 킥 버튼으로 쓸 수 없다
+  CHECK(!parse("joy_kick_button rb\n", &e) && e.find("rb") != std::string::npos);
+  CHECK(parse("joy_kick_button rt\n", &e)->joy_kick_button == "rt");
   CHECK(!parse("fall_angle_deg 10\n", &e) && !parse("joy_deadzone 1\n", &e) && !parse("command_timeout_s 0\n", &e));
   { auto k = parse("joy_max_x 0.5\nfall_hold_s 3\npolicy_blend_s 2\nhead_timeout_s 1\n", &e);
     CHECK(k && k->joy_max_x == 0.5f && k->fall_hold_s == 3.0 && k->policy_blend_s == 2.0 && k->head_timeout_s == 1.0); }

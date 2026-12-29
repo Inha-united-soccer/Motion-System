@@ -24,6 +24,17 @@ bool fresh(double time, double now, double timeout) { return time >= 0 && now >=
 
 }  // namespace
 
+GetUpSignal CommandSource::getUpSignal(const Joystick& joystick, const TopicInput& topics, double now) {
+  GetUpSignal signal;
+  // BT: 걷기·킥 값이 쓸 수 있는 값인지와 상관없이, 최근에 온 메시지의 허락만 본다.
+  signal.allowed = topics.goal_getup && fresh(topics.goal_time, now, settings_.timeout_s);
+  // 조이스틱: 떼어져 있는 것을 본 다음에 눌린 것만 "누른 순간"이다.
+  const bool down = joystick.connected && joystick.rb;
+  signal.pressed = down && rb_released_;
+  rb_released_ = joystick.connected && !joystick.rb;
+  return signal;
+}
+
 MotionCommand CommandSource::choose(const Joystick& joystick, const TopicInput& topics, float yaw, double now) {
   MotionCommand command;
   source_ = Source::kNone;
