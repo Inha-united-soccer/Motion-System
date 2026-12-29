@@ -30,7 +30,6 @@ struct Config {
   double getup_still_s = 0.5;       // 일어나기 시작: 누워서 멈춘 것이 이만큼 이어져야 한다 (초)
   double getup_timeout_s = 3.0;     // 이 안에 다 일어나지 못하면 실패이다
   float getup_done_tilt_deg = 8;    // 다 일어남: 기울기가 이보다 작다 (도)
-  float getup_done_gyro_dps = 34;   // 다 일어남: 각속도의 크기가 이보다 작다 (도/초)
   float getup_done_leg_deg = 23;    // 다 일어남: 다리 관절이 기준 자세에서 이 안에 있다 (도)
   double getup_done_hold_s = 0.4;   // 다 일어남: 위 세 가지가 이어져야 하는 시간 (초)
   double fallen_upright_s = 1.0;    // 넘어져 누운 뒤 몸이 이만큼 서 있으면 힘 없음으로 간다 (초)

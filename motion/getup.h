@@ -23,11 +23,18 @@ struct GetUpInputs {
 // 정책에 묶인 값(기준 자세, kp, kd, 최대 토크)은 여기가 아니라 getup.cpp 안에 있다.
 struct GetUpSettings {
   float done_tilt_rad = 0.1396f;  // 다 일어남: 기울기가 이보다 작다 (8°)
-  float done_gyro = 0.5934f;      // 다 일어남: 각속도의 크기가 이보다 작다 (34°/s)
   float done_leg_rad = 0.4014f;   // 다 일어남: 다리 관절 12개가 기준 자세에서 이 안에 있다 (23°)
-  double done_hold_s = 0.4;       // 위 세 가지가 이만큼 이어져야 한다
+  double done_hold_s = 0.4;       // 위 두 가지가 이만큼 이어져야 한다. 각속도는 보지 않는다(getup.cpp의 설명)
   double timeout_s = 3.0;         // 이 안에 다 일어나지 못하면 실패이다
 };
+
+// 일어나는 동안의 기록 한 줄. 0.2초(정책 10번)마다 하나씩 남긴다. 로그에 쓰는 것은 제어 루프(motion/runner)가 한다.
+struct GetUpTraceRow {
+  float tilt = 0, leg = 0;               // 그 구간 끝의 기울기와 다리 관절 오차 (rad)
+  float gyro_min = 0, gyro_max = 0;      // 그 구간에서 각속도 크기의 가장 작은 값과 큰 값 (rad/s)
+  std::array<float, 3> gyro_at_max{};    // 가장 컸을 때의 세 축 값 (rad/s)
+};
+constexpr int kGetUpTraceMax = 20;       // 4초 분량. 가득 차면 더 적지 않는다
 
 class GetUp {
  public:
@@ -46,13 +53,17 @@ class GetUp {
   // 첫 step 전에는 측정각을 그대로 보낸다(힘 0, 감쇠만).
   JointCommand command(const JointArray& measured) const;
 
-  bool done() const { return done_; }      // 다 일어나 안정됐다. 이때 걷기 정책으로 넘긴다
+  bool done() const { return done_; }      // 다 일어났다. 이때 걷기 정책으로 넘긴다
   bool failed() const { return failed_; }  // 시간 안에 못 일어났거나 계산이 실패했다
 
   // 마지막 step에서 "다 일어남"을 판단할 때 본 값. 실패했을 때 무엇이 모자랐는지 로그에 남기는 데 쓴다.
   float lastTilt() const { return last_tilt_; }          // 기울기 (rad)
   float lastGyro() const { return last_gyro_; }          // 각속도의 크기 (rad/s)
   float lastLegError() const { return last_leg_; }       // 다리 관절이 기준 자세에서 가장 많이 벗어난 정도 (rad)
+
+  // 이번 시도의 기록. start()가 지운다.
+  int traceCount() const { return trace_count_; }
+  const GetUpTraceRow& trace(int i) const { return trace_[i]; }
 
  private:
   Model model_;
@@ -64,6 +75,9 @@ class GetUp {
   bool has_target_ = false;
   bool done_ = false, failed_ = false;
   int steps_ = 0;       // start() 뒤 step을 부른 횟수
-  int good_steps_ = 0;  // "다 일어남" 조건이 이어진 횟수
+  int good_steps_ = 0;   // "다 일어남" 조건(기울기, 다리)이 이어진 횟수
+  std::array<GetUpTraceRow, kGetUpTraceMax> trace_{};
+  GetUpTraceRow window_{};   // 지금 채우는 구간
+  int trace_count_ = 0, window_steps_ = 0;
   float last_tilt_ = 0, last_gyro_ = 0, last_leg_ = 0;
 };

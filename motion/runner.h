@@ -62,6 +62,7 @@ class Runner {
   void loadPrepare();                          // 제어 스레드
   void report(double seconds);
   void reportChanges();                        // 제어 스레드가 남긴 일을 로그에 쓴다
+  void reportGetUpTrace();                     // 방금 끝난 일어나기의 0.2초마다의 기록을 로그에 쓴다
 
   const Config config_;
   MotionStateMachine machine_;    // 제어 스레드만 쓴다
@@ -99,6 +100,10 @@ class Runner {
   std::atomic<int> getup_try_{0};                                      // 이번에 넘어진 뒤 몇 번째 시도인지
   std::atomic<double> getup_seconds_{0.0};                             // 방금 끝나거나 실패한 시도에 걸린 시간
   std::atomic<float> getup_tilt_{0.f}, getup_gyro_{0.f}, getup_leg_{0.f};  // 그 시도의 마지막에 본 기울기, 각속도, 다리 관절 오차 (rad)
+  // 그 시도의 0.2초마다의 기록(motion/getup의 GetUpTraceRow). 한 줄에 7개: 기울기, 다리, 각속도 최소, 최대, 최대일 때의 세 축.
+  // 제어 스레드가 시도가 끝날 때 한 번 적고, 그 뒤에 끝낸/실패한 횟수를 올린다.
+  std::array<std::atomic<float>, kGetUpTraceMax * 7> getup_trace_{};
+  std::atomic<int> getup_trace_count_{0};
 
   // 아래는 만들어지는 순간부터 다른 스레드가 위의 값을 쓰기 시작하므로 마지막에 둔다.
   ModeClient mode_client_;

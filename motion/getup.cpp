@@ -26,6 +26,7 @@ const JointArray kMaxTorque = {7, 7, 14, 14, 14, 14, 14, 14, 14, 14,   // N·m
                                40, 40, 36, 56, 36, 36, 40, 40, 36, 56, 36, 36};
 constexpr float kActionClip = 3.0f;  // 정책 출력을 ±3으로 자른다 (getUpEngine.cfg의 clipActions)
 constexpr float kVelocityScale = 0.1f;
+constexpr int kTraceSteps = 10;        // 기록은 정책 10번(0.2초)마다 한 줄
 constexpr int kFirstLeg = 10;        // 다리 관절이 시작하는 번호
 
 // 입력 72개에서 각 묶음이 시작하는 자리
@@ -48,6 +49,8 @@ void GetUp::start() {
   has_target_ = false;
   done_ = failed_ = false;
   steps_ = good_steps_ = 0;
+  trace_count_ = window_steps_ = 0;
+  window_ = {};
   last_tilt_ = last_gyro_ = last_leg_ = 0.f;
 }
 
@@ -86,8 +89,11 @@ bool GetUp::step(const GetUpInputs& in) {
   }
   has_target_ = true;
 
-  // 4. 다 일어났는가: 똑바로 서서, 멈춰 있고, 다리가 기준 자세 근처인 것이 이어져야 한다.
-  //    몸통 높이는 알 수 없어서 쓰지 않는다. 다리 관절을 보는 것은 앉거나 무릎 꿇은 채 멈춘 것을 걸러내기 위해서이다.
+  // 4. 다 일어났는가: 똑바로 서 있고 다리가 기준 자세 근처인 것이 이어져야 한다.
+  //    몸통 높이는 알 수 없어서 쓰지 않는다. 다리 관절을 보는 것은 앉거나 무릎 꿇은 것을 걸러내기 위해서이다.
+  //    각속도는 보지 않는다. 로봇에서는 일어선 뒤에도 몸이 계속 움직여(기울기 1°, 다리 6°인데 각속도 133°/s, 2026-12-29)
+  //    "멈춤"을 기다리면 끝나지 않았다. B-Human도 멈춤을 보지 않고, 시뮬레이션에서도 자세만 보고 넘겨서 넘어진 적이 없다.
+  //    기울기가 작게 이어진다는 것이 이미 몸이 크게 돌고 있지 않다는 뜻이다.
   const float tilt = std::acos(std::clamp(std::cos(in.roll) * std::cos(in.pitch), -1.f, 1.f));
   const float gyro = std::sqrt(in.gyro[0] * in.gyro[0] + in.gyro[1] * in.gyro[1] + in.gyro[2] * in.gyro[2]);
   float leg = 0.f;
@@ -95,9 +101,23 @@ bool GetUp::step(const GetUpInputs& in) {
   last_tilt_ = tilt;
   last_gyro_ = gyro;
   last_leg_ = leg;
-  const bool good = tilt < settings_.done_tilt_rad && gyro < settings_.done_gyro && leg < settings_.done_leg_rad;
+  const bool good = tilt < settings_.done_tilt_rad && leg < settings_.done_leg_rad;
   good_steps_ = good ? good_steps_ + 1 : 0;
   if (good_steps_ >= stepsFor(settings_.done_hold_s)) done_ = true;
+
+  // 기록: 0.2초(10번)마다 한 줄. 구간 안의 각속도는 가장 작은 값과 큰 값을 남긴다(떨림은 한 순간의 값으로는 안 보인다).
+  if (window_steps_ == 0 || gyro < window_.gyro_min) window_.gyro_min = gyro;
+  if (window_steps_ == 0 || gyro > window_.gyro_max) {
+    window_.gyro_max = gyro;
+    window_.gyro_at_max = in.gyro;
+  }
+  if (++window_steps_ >= kTraceSteps) {
+    window_.tilt = tilt;
+    window_.leg = leg;
+    if (trace_count_ < kGetUpTraceMax) trace_[trace_count_++] = window_;
+    window_steps_ = 0;
+    window_ = {};
+  }
 
   // 5. 시간 안에 다 일어나지 못하면 실패이다. 한 번 다 일어난 뒤에는 실패가 되지 않는다.
   if (!done_ && steps_ >= stepsFor(settings_.timeout_s)) failed_ = true;

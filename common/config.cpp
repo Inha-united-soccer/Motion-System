@@ -58,7 +58,6 @@ bool readValue(const std::string& name, std::istream& in, Config* c) {
   if (name == "getup_still_s") return readNumber(in, 0.0, 10.0, &c->getup_still_s);
   if (name == "getup_timeout_s") return readNumber(in, 0.5, 10.0, &c->getup_timeout_s);
   if (name == "getup_done_tilt_deg") return readNumber(in, 1.f, 30.f, &c->getup_done_tilt_deg);
-  if (name == "getup_done_gyro_dps") return readNumber(in, 1.f, 180.f, &c->getup_done_gyro_dps);
   if (name == "getup_done_leg_deg") return readNumber(in, 1.f, 90.f, &c->getup_done_leg_deg);
   if (name == "getup_done_hold_s") return readNumber(in, 0.1, 5.0, &c->getup_done_hold_s);
   if (name == "fallen_upright_s") return readNumber(in, 0.2, 10.0, &c->fallen_upright_s);

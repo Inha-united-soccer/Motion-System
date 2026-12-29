@@ -38,7 +38,6 @@ StateSettings stateSettings(const Config& config) {
 GetUpSettings getUpSettings(const Config& config) {
   GetUpSettings s;
   s.done_tilt_rad = config.getup_done_tilt_deg * kToRad;
-  s.done_gyro = config.getup_done_gyro_dps * kToRad;
   s.done_leg_rad = config.getup_done_leg_deg * kToRad;
   s.done_hold_s = config.getup_done_hold_s;
   s.timeout_s = config.getup_timeout_s;
@@ -240,6 +239,13 @@ void Runner::controlLoop() {
         getup_tilt_ = getup_.lastTilt();
         getup_gyro_ = getup_.lastGyro();
         getup_leg_ = getup_.lastLegError();
+        const int rows = getup_.traceCount();
+        for (int i = 0; i < rows; ++i) {
+          const GetUpTraceRow& r = getup_.trace(i);
+          const float values[7] = {r.tilt, r.leg, r.gyro_min, r.gyro_max, r.gyro_at_max[0], r.gyro_at_max[1], r.gyro_at_max[2]};
+          for (int k = 0; k < 7; ++k) getup_trace_[i * 7 + k] = values[k];
+        }
+        getup_trace_count_ = rows;
         if (state == MotionState::kPolicy) ++getup_ends_;
         if (state == MotionState::kFall) ++getup_fails_;
       }
@@ -339,6 +345,17 @@ void Runner::getUpStep(const Measured& m) {
   getup_.step(in);
 }
 
+// 방금 끝난 일어나기의 기록을 쓴다. 로봇에서 일어나는 동안 몸이 어떻게 움직였는지(특히 일어선 뒤의 떨림) 보려는 것이다.
+void Runner::reportGetUpTrace() {
+  const int rows = std::min(getup_trace_count_.load(), kGetUpTraceMax);
+  for (int i = 0; i < rows; ++i) {
+    float v[7];
+    for (int k = 0; k < 7; ++k) v[k] = getup_trace_[i * 7 + k].load() / kToRad;
+    logLine("  %.1f초까지: 기울기 %.0f°, 다리 %.0f°, 각속도 %.0f~%.0f°/s (가장 클 때 x %.0f y %.0f z %.0f)", 0.2 * (i + 1), v[0], v[1], v[2],
+            v[3], v[4], v[5], v[6]);
+  }
+}
+
 // 준비 자세 값을 파일에서 다시 읽는다. 힘 없음에 들어올 때마다 부르므로, 값을 고친 뒤 프로그램을 다시 켜지 않아도 된다.
 // 힘 없는 명령을 보낸 뒤에 부른다. 그래서 파일을 읽느라 다음 명령이 잠깐 늦어도 괜찮다.
 void Runner::loadPrepare() {
@@ -394,13 +411,15 @@ void Runner::reportChanges() {
   if (now_ends != getup_ends) {
     logLine("일어나기 끝 (%.1f초). 걷기 정책으로 넘깁니다. 끝날 때 기울기 %.0f°, 각속도 %.0f°/s, 다리 %.0f°", getup_seconds_.load(),
             getup_tilt_.load() / kToRad, getup_gyro_.load() / kToRad, getup_leg_.load() / kToRad);
+    reportGetUpTrace();
     getup_ends = now_ends;
   }
   if (now_fails != getup_fails) {
     // 무엇이 모자랐는지 보이게 끝 상태를 같이 남긴다. 기준은 config/motion.cfg의 getup_done_* 값이다.
-    logLine("일어나기 실패 (%.1f초). 힘을 뺍니다. 끝날 때 기울기 %.0f°, 각속도 %.0f°/s, 다리 %.0f° (기준 %.0f°, %.0f°/s, %.0f°)", getup_seconds_.load(),
-            getup_tilt_.load() / kToRad, getup_gyro_.load() / kToRad, getup_leg_.load() / kToRad, config_.getup_done_tilt_deg,
-            config_.getup_done_gyro_dps, config_.getup_done_leg_deg);
+    logLine("일어나기 실패 (%.1f초). 힘을 뺍니다. 끝날 때 기울기 %.0f°, 각속도 %.0f°/s, 다리 %.0f° (기준: 기울기 %.0f°, 다리 %.0f°)",
+            getup_seconds_.load(), getup_tilt_.load() / kToRad, getup_gyro_.load() / kToRad, getup_leg_.load() / kToRad,
+            config_.getup_done_tilt_deg, config_.getup_done_leg_deg);
+    reportGetUpTrace();
     getup_fails = now_fails;
   }
   const int now_falls = falls_;

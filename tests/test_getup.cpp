@@ -68,7 +68,7 @@ int main() {
     const JointCommand c = g.command(m); for (int i = 0; i < 22; ++i) CHECK(c.q[i] == m[i]);
     CHECK(c.kp[13] == 40 && !g.done() && !g.failed() && f.calls == 0); }
 
-  // 4. 다 일어남: 똑바로, 멈춤, 다리가 기준 자세인 것이 0.4초(20번) 이어져야 한다
+  // 4. 다 일어남: 똑바로 서 있고 다리가 기준 자세인 것이 0.4초(20번) 이어져야 한다. 각속도는 보지 않는다
   { Fake f; GetUp g = make(f); g.start();
     for (int i = 0; i < 19; ++i) { CHECK(g.step(standing())); CHECK(!g.done()); }
     CHECK(g.step(standing())); CHECK(g.done() && !g.failed()); }
@@ -76,14 +76,18 @@ int main() {
     for (int i = 0; i < 40; ++i) g.step(in); CHECK(!g.done());
     in.pitch = 0; in.roll = -9 * D; for (int i = 0; i < 40; ++i) g.step(in); CHECK(!g.done());
     in.roll = 6 * D; in.pitch = 6 * D; for (int i = 0; i < 40; ++i) g.step(in); CHECK(!g.done()); }   // 둘을 합친 기울기는 8°를 넘는다
-  { Fake f; GetUp g = make(f); g.start(); GetUpInputs in = standing(); in.gyro = {0.5f, 0.5f, 0};   // 크기 0.71 rad/s
-    for (int i = 0; i < 40; ++i) g.step(in); CHECK(!g.done()); }
+  // 로봇에서 본 것(2026-12-29): 일어섰지만(기울기 1°, 다리 6°) 몸이 계속 움직였다(각속도 133°/s). "멈춤"을 기다리다 3초가 지나
+  // 실패가 되어, 서 있는 로봇의 힘이 빠졌다. 그래서 몸이 움직여도 서 있는 자세가 이어지면 다 일어난 것으로 본다(B-Human도 멈춤을 보지 않는다)
+  { Fake f; GetUp g = make(f); g.start(); GetUpInputs moving = standing(); moving.gyro = {0, 2.3f, 0};
+    for (int i = 0; i < 90; ++i) g.step(lying());
+    for (int i = 0; i < 19; ++i) { g.step(moving); CHECK(!g.done() && !g.failed()); }
+    g.step(moving); CHECK(g.done() && !g.failed()); }
   { Fake f; GetUp g = make(f); g.start(); GetUpInputs in = standing(); in.q[19] += 0.5f;         // 오른쪽 무릎이 0.5 rad 벗어남
     for (int i = 0; i < 40; ++i) g.step(in); CHECK(!g.done());
     in = standing(); in.q[3] += 1.f; in.q[0] = 0.8f; for (int i = 0; i < 20; ++i) g.step(in); CHECK(g.done()); }   // 팔과 머리는 보지 않는다
   { Fake f; GetUp g = make(f); g.start();                                                        // 중간에 한 번 벗어나면 다시 센다
     for (int i = 0; i < 15; ++i) g.step(standing());
-    GetUpInputs moving = standing(); moving.gyro = {1, 0, 0}; g.step(moving);
+    GetUpInputs leaning = standing(); leaning.pitch = 9 * D; g.step(leaning);
     for (int i = 0; i < 19; ++i) { g.step(standing()); CHECK(!g.done()); }
     g.step(standing()); CHECK(g.done()); }
 
@@ -95,6 +99,12 @@ int main() {
     for (int i = 0; i < 100; ++i) g.step(lying());
     for (int i = 0; i < 20; ++i) g.step(standing()); CHECK(g.done());
     for (int i = 0; i < 100; ++i) g.step(standing()); CHECK(g.done() && !g.failed()); }
+
+  { Fake f; GetUp g = make(f); g.start(); GetUpInputs crouch = standing(); crouch.q[13] += 0.5f;
+    for (int i = 0; i < 150; ++i) g.step(crouch); CHECK(g.failed() && !g.done()); }      // 다리가 기준 자세가 아니면(주저앉음) 실패
+  { Fake f; GetUp g = make(f); g.start();
+    for (int i = 0; i < 131; ++i) g.step(lying());
+    for (int i = 0; i < 19; ++i) g.step(standing()); CHECK(g.failed() && !g.done()); }   // 3초가 됐을 때 서 있은 지 0.38초뿐이면 실패
 
   // 6. 모델이 실패하거나 숫자가 아닌 값을 내면 step이 false이고 실패이다
   { Fake f; f.ok = false; GetUp g = make(f); g.start(); CHECK(!g.step(standing())); CHECK(g.failed()); }
@@ -118,7 +128,7 @@ int main() {
   { Fake f; GetUpSettings s; s.done_hold_s = 0.2; GetUp g = make(f, s); g.start();
     for (int i = 0; i < 9; ++i) { g.step(standing()); CHECK(!g.done()); }
     g.step(standing()); CHECK(g.done()); }
-  { Fake f; GetUpSettings s; s.done_tilt_rad = 15 * D; s.done_gyro = 1.f; s.done_leg_rad = 0.6f; GetUp g = make(f, s); g.start();
+  { Fake f; GetUpSettings s; s.done_tilt_rad = 15 * D; s.done_leg_rad = 0.6f; GetUp g = make(f, s); g.start();
     GetUpInputs in = standing(); in.pitch = 9 * D; in.gyro = {0.5f, 0.5f, 0}; in.q[19] += 0.5f;
     for (int i = 0; i < 20; ++i) g.step(in); CHECK(g.done()); }
 
@@ -126,6 +136,22 @@ int main() {
   { Fake f; GetUp g = make(f); g.start(); GetUpInputs in = standing(); in.pitch = 9 * D; in.gyro = {0.5f, 0.5f, 0}; in.q[19] += 0.5f; in.q[3] += 1.f;
     CHECK(g.step(in)); CHECK(near(g.lastTilt(), 9 * D) && near(g.lastGyro(), 0.70711f) && near(g.lastLegError(), 0.5f));
     in = standing(); in.roll = -30 * D; CHECK(g.step(in)); CHECK(near(g.lastTilt(), 30 * D) && g.lastGyro() == 0 && near(g.lastLegError(), 0)); }
+
+  // 9. 일어나는 동안의 기록: 0.2초(10번)마다 한 줄. 그때의 기울기와 다리, 그 사이 각속도 크기의 가장 작은 값과 큰 값, 가장 클 때의 세 축 값.
+  //    로봇에서 일어선 뒤 몸이 왜 멈추지 않는지(어느 축이, 얼마나, 계속인지) 보려는 것이다
+  { Fake f; GetUp g = make(f); g.start(); CHECK(g.traceCount() == 0);
+    GetUpInputs in = lying();
+    for (int i = 0; i < 10; ++i) { in.gyro = {0, 0.1f * (i + 1), 0}; if (i == 4) in.gyro = {0.3f, -2.f, 0.1f}; g.step(in); if (i < 9) CHECK(g.traceCount() == 0); }
+    CHECK(g.traceCount() == 1);
+    const GetUpTraceRow r = g.trace(0);
+    CHECK(near(r.tilt, 90 * D) && near(r.leg, 0) && near(r.gyro_min, 0.1f) && near(r.gyro_max, std::sqrt(0.09f + 4.f + 0.01f)));
+    CHECK(near(r.gyro_at_max[0], 0.3f) && near(r.gyro_at_max[1], -2.f) && near(r.gyro_at_max[2], 0.1f));
+    for (int i = 0; i < 9; ++i) g.step(standing());
+    CHECK(g.traceCount() == 1);                                                              // 아직 0.2초가 안 됐다
+    g.step(standing()); CHECK(g.traceCount() == 2 && g.trace(1).tilt == 0 && g.trace(1).gyro_max == 0 && g.trace(1).gyro_min == 0);   // 구간마다 새로 센다
+    for (int i = 0; i < 400; ++i) g.step(lying());
+    CHECK(g.traceCount() == kGetUpTraceMax);                                                 // 가득 차면 더 적지 않는다
+    g.start(); CHECK(g.traceCount() == 0); }
 
   std::puts("ok");
   return 0;
