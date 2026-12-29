@@ -67,6 +67,10 @@ void requireFixture() {
 int main(int argc, char** argv) {
   try {
     requireFixture();
+    // 가상 경기에서는 첫 관절 명령의 DDS 전송 대기가 센서 콜백을 막지 않게 한다.
+    // 이 프로세스의 발행 방식만 지정한다. Reliable과 큐 깊이는 그대로 둔다.
+    if (::setenv("RMW_FASTRTPS_PUBLICATION_MODE", "ASYNCHRONOUS", 1) != 0)
+      throw std::runtime_error("Could not set virtual motion DDS publication mode");
     // 실물용 main의 _exit와 DAMP 전환은 사용하지 않는다.
     rclcpp::init(argc, argv, rclcpp::InitOptions(), rclcpp::SignalHandlerOptions::None);
     for (const int sig : {SIGINT, SIGTERM, SIGHUP}) std::signal(sig, [](int) { stopping = 1; });
