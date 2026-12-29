@@ -2,7 +2,7 @@
 
 네 번에 나눠 확인한다. **G-A**(힘을 넣지 않고 값만) → **G-B**(매트 위에서 조이스틱 RB로) → **G-C**(BT 신호로) → **G-D**(걷다가 넘어진 뒤). 앞의 것이 통과해야 다음으로 간다.
 
-시뮬레이션에서는 엎드린 자세와 누운 자세에서 98%쯤 일어났고, 안정된 뒤 걷기 정책으로 넘긴 다음에는 넘어진 적이 없다. 로봇에서는 처음 해 보는 것이다.
+시뮬레이션에서는 엎드린 자세와 누운 자세에서 98%쯤 일어났고, 안정된 뒤 걷기 정책으로 넘긴 다음에는 넘어진 적이 없다. 로봇에서는 2026-12-29에 일어나서 걷기 정책으로 넘어가는 것까지 확인했다. 아래는 그때 쓴 순서이고, 로봇이나 정책을 바꾼 뒤 다시 확인할 때 쓴다.
 
 ## 먼저 알아 둘 것
 
@@ -47,7 +47,7 @@
 ### 1. 새 코드 받기 (로봇에서)
 
 ```bash
-cd ~/Workspace/Motion-System && git fetch && git switch getup-recovery && git pull && ./scripts/install.sh
+cd ~/Workspace/Motion-System && git switch main && git pull && ./scripts/install.sh
 ```
 
 - `git pull`이 `config/motion.cfg` 때문에 멈추면(로봇에서 값을 고친 채일 때) `git checkout config/motion.cfg`로 되돌린 뒤 다시 한다.
