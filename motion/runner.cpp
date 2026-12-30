@@ -16,9 +16,6 @@ namespace {
 
 constexpr float kToRad = static_cast<float>(M_PI) / 180.f;
 #ifndef INHA_ROS_SIM
-constexpr auto kTick = std::chrono::milliseconds(20);  // 관절 상태가 안 와도 이 간격으로는 명령을 보낸다
-constexpr double kJointStateLost = 0.1;                // 관절 상태가 이만큼(초) 안 오면 끊긴 것으로 보고 힘을 뺀다
-constexpr double kModeTimeout = 2.0;                   // 모드를 이만큼(초) 못 읽으면 모르는 것으로 본다
 constexpr int kRealtimePriority = 20;
 #endif
 
@@ -93,10 +90,6 @@ Runner::Runner(const Config& config)
       getup_([this](const float* input, float* output) { return getup_model_ && getup_model_->run(input, output); },
              getUpSettings(config)) {
   initializePolicy();
-  if (!model_) throw std::runtime_error("Cannot load the simulated walk_kick model");
-  if (!getup_model_) throw std::runtime_error("Cannot load the simulated standup model");
-  loadPrepare();
-  if (!commander_.prepareReady()) throw std::runtime_error("Missing simulated prepare pose");
 }
 #else
 Runner::Runner(const Config& config, const TopicNames& topics)
@@ -218,10 +211,8 @@ void Runner::controlLoop() {
     if (fresh) last_state = t;
     seen = m.count;
 
-    Sensors sensors;
-    sensors.low_state_ok = m.count != 0 && t - last_state < kJointStateLost;
-    sensors.fresh = fresh;
-    sensors.mode = t - mode_time_ < kModeTimeout ? mode_.load() : RobotMode::kUnknown;
+    const double mode_time = mode_time_.load();
+    const Sensors sensors = sensorStatus(fresh, m.count, last_state, mode_time, mode_.load(), t);
     for (const auto& input : inputs) machine_.onButton(input.button, input.event, input.time);
     const auto previous = shown_;
     const auto command = controlStep(m, received, sensors, t);
@@ -251,35 +242,15 @@ std::optional<JointCommand> Runner::controlStep(const Measured& m, const Receive
   // 일어나기 신호. rb를 누른 순간을 놓치지 않으려고 매번 본다. 넘어져 누운 상태에서만 쓰인다(motion/motion_state).
   const GetUpSignal signal = command_source_.getUpSignal(received.joystick, received.topics, t);
   sensors.getup_ready = getup_model_ != nullptr;
-  sensors.getup_allowed = signal.allowed;
+  sensors.getup_allowed = signal.allowed || sensors.getup_allowed;
   sensors.getup_pressed = signal.pressed;
   // 이번 시도를 시작한 뒤의 결과만 넘긴다. 앞 시도의 "다 일어남"이 남아 있으면 시작하자마자 걷기로 넘어가 버린다.
-#ifdef INHA_ROS_SIM
-  // Studio 선수의 BT가 허락을 보내기 전까지 넘어져 누운 상태에서만 허락을 대신한다.
-  if (studio_auto_getup_ && shown_ == MotionState::kFallen) sensors.getup_allowed = true;
-  sensors.getup_done = getup_started_ && sim_.getup_done;
-  sensors.getup_failed = getup_started_ && (sim_.getup_failed || sim_.getUpExpired());
-#else
   sensors.getup_done = getup_started_ && getup_.done();
   sensors.getup_failed = getup_started_ && getup_.failed();
-#endif
-
-#ifdef INHA_ROS_SIM
-  // 시작 지지대 위에서만 버튼을 대신 누른다. 첫 정책 진입 뒤에는 넘어져도 다시 누르지 않는다.
-  if (startup_ && (shown_ == MotionState::kLimp || shown_ == MotionState::kPrepare))
-    machine_.onButton(shown_ == MotionState::kLimp ? Button::kStand : Button::kWalk, ButtonEvent::kLongPressHold, t);
-  const auto state = machine_.update(sensors, t);
-#else
   const MotionState state = stopping_ ? MotionState::kEmergency : machine_.update(sensors, t);
-#endif
   if (state != shown_) {
     commander_.enter(state, m.joints.q, t);
-#ifdef INHA_ROS_SIM
-    if (state == MotionState::kPolicy) startup_ = false;
-    if (startup_ && (state == MotionState::kLimp || state == MotionState::kPrepare)) {
-      machine_.onButton(state == MotionState::kLimp ? Button::kStand : Button::kWalk, ButtonEvent::kPressDown, t);
-    }
-#else
+#ifndef INHA_ROS_SIM
     indicator_->show(state);
 #endif
     if (state == MotionState::kFall) {
@@ -309,11 +280,7 @@ std::optional<JointCommand> Runner::controlStep(const Measured& m, const Receive
       ++getup_starts_;
       // 일어나기에 들어온 바로 그 순간에 새 시도를 시작한다. 뒤로 미루면 그 사이에 앞 시도의 목표로 명령이 나간다.
       getup_.start();
-#ifdef INHA_ROS_SIM
-      sim_.startGetUp(config_.getup_timeout_s, config_.getup_done_hold_s);
-#else
       getup_timer_.start(t);
-#endif
       getup_since_ = t;
       getup_started_ = true;
     } else if (state != MotionState::kFall && state != MotionState::kFallen) {
@@ -332,28 +299,15 @@ std::optional<JointCommand> Runner::controlStep(const Measured& m, const Receive
     if (!policy_started_) {
       policy_.start();
       command_source_.reset();  // 그 전에 누르고 있던 킥 버튼과 방향은 잊는다
-#ifdef INHA_ROS_SIM
-      sim_.startPolicy();
-#else
       policy_timer_.start(t);
-#endif
       policy_started_ = true;
     }
-#ifdef INHA_ROS_SIM
-    const bool due = sim_.policyDue();
-#else
-    const bool due = policy_timer_.due(t);
-#endif
-    if (due) policyStep(m, received, t);  // 밀려도 몰아서 돌리지 않는다 (motion/step_timer.h)
+    if (policy_timer_.due(t)) policyStep(m, received, t);
   }
 
   // 일어나기도 20 ms마다 한 번 돌린다. 그 사이에는 같은 목표로, 매번 새로 잰 각도에 맞춰 명령을 다시 만든다(motion/getup).
   if (state == MotionState::kGetUp && sensors.fresh) {
-#ifdef INHA_ROS_SIM
-    if (sim_.getUpDue()) getUpStep(m);
-#else
     if (getup_timer_.due(t)) getUpStep(m);
-#endif
   }
 
   return commander_.command(m.joints.q, m.joints.roll, m.joints.pitch, t);
@@ -370,6 +324,7 @@ void Runner::policyStep(const Measured& m, const Received& received, double t) {
   in.gyro = m.joints.gyro;
   in.command = command_source_.choose(received.joystick, received.topics, m.joints.yaw, t);
 #ifdef INHA_ROS_SIM
+  ++steps_;
   last_goal_ = in.command;
   if (in.command.kick) ++kick_ticks_;
 #endif
@@ -412,12 +367,9 @@ void Runner::getUpStep(const Measured& m) {
   in.pitch = m.joints.pitch;
   in.gyro = m.joints.gyro;
 #ifdef INHA_ROS_SIM
-  // 계산 성공 여부만 쓴다. 실행 횟수로 재는 실물의 완료와 실패 판정은 쓰지 않는다.
-  const bool success = getup_.step(in);
-  sim_.getUpResult(success, getup_.upright());
-#else
-  getup_.step(in);
+  ++getup_steps_;
 #endif
+  getup_.step(in);
 }
 
 // 준비 자세 값을 파일에서 다시 읽는다. 힘 없음에 들어올 때마다 부르므로, 값을 고친 뒤 프로그램을 다시 켜지 않아도 된다.

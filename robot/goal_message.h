@@ -17,3 +17,6 @@ struct GoalMessage {
 // ROS 2가 보낸 바이트(CDR)에서 명령을 읽는다. 바이트의 순서: 머리 4바이트 → linear x, y, z → angular x, y, z (double 6개)
 // 길이가 모자라거나 쓰는 칸에 숫자가 아닌 값이 있으면 false를 돌려주고 goal을 바꾸지 않는다.
 bool parseGoalMessage(const unsigned char* data, std::size_t length, GoalMessage* goal);
+
+// DDS와 ROS 2가 같은 숫자 검사와 킥·기립 기준을 쓴다.
+bool decodeGoal(double x, double y, double kick, double getup, double theta, GoalMessage* goal);

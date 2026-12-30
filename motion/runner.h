@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -13,8 +14,6 @@
 #include "motion/getup.h"
 #ifndef INHA_ROS_SIM
 #include "motion/indicator.h"
-#else
-#include "ros/sim_time.h"
 #endif
 #include "motion/motion_state.h"
 #include "motion/policy.h"
@@ -45,6 +44,9 @@ class Runner {
 #endif
 
  private:
+  static constexpr auto kTick = std::chrono::milliseconds(20);
+  static constexpr double kJointStateLost = 0.1;
+  static constexpr double kModeTimeout = 2.0;
   struct Measured {
     unsigned long count = 0;  // 지금까지 받은 개수. 0이면 아직 못 받음
     JointState joints;
@@ -63,6 +65,15 @@ class Runner {
     float head_pitch = 0, head_yaw = 0;
     double head_time = -1;
   };
+
+  static Sensors sensorStatus(bool fresh, unsigned long count, double last_state, double last_mode,
+                              RobotMode mode, double now) {
+    Sensors sensors;
+    sensors.low_state_ok = count != 0 && now - last_state < kJointStateLost;
+    sensors.fresh = fresh;
+    sensors.mode = now - last_mode < kModeTimeout ? mode : RobotMode::kUnknown;
+    return sensors;
+  }
 
   void initializePolicy();
   std::optional<JointCommand> controlStep(const Measured& m, const Received& received, Sensors sensors, double t);
@@ -98,14 +109,13 @@ class Runner {
   MotionState shown_ = MotionState::kEmergency;
   bool policy_started_ = false;
 #ifdef INHA_ROS_SIM
-  SimTime sim_;
-  bool studio_auto_getup_ = true;
   MotionCommand last_goal_;
-  unsigned long kick_ticks_ = 0;
-  bool startup_ = true;
-#else
+  unsigned long kick_ticks_ = 0, steps_ = 0, getup_steps_ = 0;
+#endif
   StepTimer policy_timer_{kPolicyDt};
   StepTimer getup_timer_{kGetUpDt};
+  std::atomic<bool> stopping_{false};
+#ifndef INHA_ROS_SIM
   std::unique_ptr<StateIndicator> indicator_;
 
   std::mutex mutex_;  // measured_, inputs_, received_를 지킨다
@@ -116,7 +126,7 @@ class Runner {
 
   std::atomic<RobotMode> mode_{RobotMode::kUnknown};
   std::atomic<double> mode_time_{0.0};  // 모드를 마지막으로 읽은 시각
-  std::atomic<bool> stopping_{false}, finished_{false};
+  std::atomic<bool> finished_{false};
 #endif
   std::atomic<int> writes_{0}, bad_states_{0};
   std::atomic<double> longest_gap_{0.0};

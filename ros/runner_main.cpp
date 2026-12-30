@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     // 이 프로세스의 발행 방식만 지정한다. Reliable과 큐 깊이는 그대로 둔다.
     if (::setenv("RMW_FASTRTPS_PUBLICATION_MODE", "ASYNCHRONOUS", 1) != 0)
       throw std::runtime_error("Could not set virtual motion DDS publication mode");
-    // 실물용 main의 _exit와 DAMP 전환은 사용하지 않는다.
+    // 종료 신호를 직접 처리해 ROS가 살아 있는 동안 마지막 힘 없음과 DAMP 요청을 보낸다.
     rclcpp::init(argc, argv, rclcpp::InitOptions(), rclcpp::SignalHandlerOptions::None);
     for (const int sig : {SIGINT, SIGTERM, SIGHUP}) std::signal(sig, [](int) { stopping = 1; });
     const auto share = ament_index_cpp::get_package_share_directory("inha_studio_motion");

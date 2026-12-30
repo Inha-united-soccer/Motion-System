@@ -1,4 +1,5 @@
 #include "robot/joint_io.h"
+#include "robot/input_validation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,10 +30,7 @@ bool readState(const LowState& message, JointState* state) {
   state->yaw = imu.rpy()[2];
   state->gyro = imu.gyro();
 
-  const auto finite = [](float value) { return std::isfinite(value); };
-  return std::all_of(state->q.begin(), state->q.end(), finite) && std::all_of(state->dq.begin(), state->dq.end(), finite) &&
-         finite(state->roll) && finite(state->pitch) && finite(state->yaw) &&
-         std::all_of(state->gyro.begin(), state->gyro.end(), finite);
+  return motion_input::validState(*state);
 }
 
 }  // namespace

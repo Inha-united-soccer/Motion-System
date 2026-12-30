@@ -13,6 +13,7 @@
 
 #include "robot/ball_message.h"
 #include "robot/goal_message.h"
+#include "robot/input_validation.h"
 
 namespace {
 
@@ -82,13 +83,8 @@ using geometry_msgs::msg::Vector3;
 using Ball = Incoming<BallKind>;
 using Goal = Incoming<GoalKind>;
 
-bool finite(double a, double b, double c) { return std::isfinite(a) && std::isfinite(b) && std::isfinite(c); }
-
-// double을 float로 줄인다. float에 담을 수 없게 큰 값은 float의 가장 큰 값으로 둔다(무한대가 되지 않게).
-float narrow(double value) {
-  constexpr double kMax = std::numeric_limits<float>::max();
-  return static_cast<float>(std::clamp(value, -kMax, kMax));
-}
+using motion_input::finite;
+using motion_input::narrow;
 
 // 토픽 하나를 받는다. handler가 비어 있으면 열지 않는다.
 template <typename Message, typename Read>

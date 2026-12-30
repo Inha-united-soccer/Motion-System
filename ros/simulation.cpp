@@ -1,15 +1,25 @@
 #include "ros/simulation.h"
+#include "ros/clock_stamp.h"
 #include "motion/limp.h"
+#include "robot/input_validation.h"
+#include "robot/goal_message.h"
 
 #include <algorithm>
-#include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace {
-bool validNumber(double value) { return std::isfinite(value) && std::isfinite(static_cast<float>(value)); }
+using motion_input::narrow;
 
-JointState decode(const booster_interface::msg::LowState& sample) {
-  if (sample.motor_state_serial.size() != kJointCount) throw std::runtime_error("Expected 22 serial joints");
+bool flag(const char* key) {
+  const char* value = std::getenv(key);
+  if (!value || std::string(value) == "0") return false;
+  if (std::string(value) == "1") return true;
+  throw std::runtime_error(std::string(key) + " must be 0 or 1");
+}
+
+std::optional<JointState> decode(const booster_interface::msg::LowState& sample) {
+  if (sample.motor_state_serial.size() != kJointCount) return std::nullopt;
   JointState s;
   for (size_t i = 0; i < kJointCount; ++i) {
     s.q[i] = sample.motor_state_serial[i].q;
@@ -19,10 +29,7 @@ JointState decode(const booster_interface::msg::LowState& sample) {
   s.pitch = sample.imu_state.rpy[1];
   s.yaw = sample.imu_state.rpy[2];
   s.gyro = sample.imu_state.gyro;
-  const auto valid = [](float v) { return std::isfinite(v); };
-  if (!std::all_of(s.q.begin(), s.q.end(), valid) || !std::all_of(s.dq.begin(), s.dq.end(), valid) ||
-      !valid(s.roll) || !valid(s.pitch) || !valid(s.yaw) || !std::all_of(s.gyro.begin(), s.gyro.end(), valid))
-    throw std::runtime_error("Invalid simulated LowState");
+  if (!motion_input::validState(s)) return std::nullopt;
   return s;
 }
 }  // namespace
@@ -32,43 +39,68 @@ Simulation::Simulation(const Config& config, const TopicNames& names)
   if (!get_parameter("use_sim_time").as_bool()) throw std::runtime_error("Studio motion requires use_sim_time");
   rcl_interfaces::msg::ParameterDescriptor startup_only;
   startup_only.read_only = true;
-  runner_.studio_auto_getup_ = declare_parameter<bool>("studio_auto_getup", true, startup_only);
-  RCLCPP_INFO(get_logger(), "studio_auto_getup=%s", runner_.studio_auto_getup_ ? "true" : "false");
+  if (!flag("INHA_STUDIO_OPERATOR_BUTTON"))
+    throw std::runtime_error("Studio operator_button v1 required (INHA_STUDIO_OPERATOR_BUTTON=1)");
+  auto_getup_ = declare_parameter<bool>("studio_auto_getup", flag("INHA_STUDIO_AUTO_GETUP"), startup_only);
+  RCLCPP_INFO(get_logger(), "studio_auto_getup=%s", auto_getup_ ? "true" : "false");
   rpc_ = create_client<Rpc>("/booster_rpc_service");
   commands_ = create_publisher<LowCmd>("/joint_ctrl", 1);
   ready_pub_ = create_publisher<Ready>("/studio/motion_ready", 1);
+  recovery_pub_ = create_publisher<Recovery>("/studio/recovery_state", rclcpp::QoS(16).reliable());
+  buttons_ = create_subscription<OperatorButton>("/studio/operator_button", 16,
+      [this](const OperatorButton& input) {
+        const auto t = stamp();
+        if (t && active_) operator_input_.receive(runner_.machine_, input.data, *t);
+      });
+  // 실물 Guard와 같이 실제로 관절 토픽에서 관찰한 명령만 진입 판단에 쓴다.
+  observed_commands_ = create_subscription<LowCmd>("/joint_ctrl", 16, [this](const LowCmd& cmd) {
+    const auto t = stamp();
+    if (!t) return;
+    const auto& motors = cmd.motor_cmd;
+    const bool limp = motors.size() == kJointCount &&
+        std::all_of(motors.begin(), motors.end(), [](const auto& joint) { return joint.kp == 0.f; });
+    watch_.onCommand(limp, *t);
+  });
   packet_.cmd_type = LowCmd::CMD_TYPE_SERIAL;
   packet_.motor_cmd.resize(kJointCount);
 
   states_ = create_subscription<RobotStates>("/robot_states", 10, [this](const RobotStates& s) {
-    stamp();
+    const auto t = stamp();
+    if (!t) return;
+    mode_time_ = *t;
     mode_ = static_cast<RobotMode>(s.current_mode);
-    runner_.sim_.mode();
-    if (active_ && mode_ != RobotMode::kCustom) throw std::runtime_error("Lost simulated Custom mode");
+    if (active_ && mode_ != RobotMode::kCustom) control(false, mode_time_);
   });
   const auto sensor = rclcpp::SensorDataQoS().keep_last(1);
   goal_ = create_subscription<Goal>(names.goal, sensor, [this](const Goal& m) {
-    if (!validNumber(m.linear.x) || !validNumber(m.linear.y) || !validNumber(m.linear.z) || !validNumber(m.angular.x) || !validNumber(m.angular.z)) return;
+    const auto t = stamp();
+    if (!t) return;
+    GoalMessage goal;
+    if (!decodeGoal(m.linear.x, m.linear.y, m.linear.z, m.angular.x, m.angular.z, &goal)) return;
     auto& topic = received_.topics;
-    topic.goal_time = stamp();
-    topic.goal_x = m.linear.x;
-    topic.goal_y = m.linear.y;
-    topic.goal_theta = m.angular.z;
-    topic.goal_kick = m.linear.z >= .5;
-    topic.goal_getup = m.angular.x >= .5;
+    topic.goal_time = *t;
+    topic.goal_x = narrow(goal.x);
+    topic.goal_y = narrow(goal.y);
+    topic.goal_theta = narrow(goal.theta);
+    topic.goal_kick = goal.kick;
+    topic.goal_getup = goal.getup;
     ++goals_;
   });
   head_ = create_subscription<Head>(names.head, sensor, [this](const Head& m) {
-    if (!validNumber(m.y) || !validNumber(m.z)) return;
-    received_.head_time = stamp();
-    received_.head_pitch = m.y;
-    received_.head_yaw = m.z;
+    const auto t = stamp();
+    if (!t) return;
+    if (!motion_input::finite(m.x, m.y, m.z)) return;
+    received_.head_time = *t;
+    received_.head_pitch = narrow(m.y);
+    received_.head_yaw = narrow(m.z);
   });
   ball_ = create_subscription<Ball>(names.ball, sensor, [this](const Ball& m) {
-    if (!validNumber(m.confidence) || m.confidence < kBallMinConfidence || !validNumber(m.x) || !validNumber(m.y)) return;
-    received_.ball_time = stamp();
-    received_.ball_x = m.x;
-    received_.ball_y = m.y;
+    const auto t = stamp();
+    if (!t) return;
+    if (!motion_input::finite(m.x, m.y, m.confidence) || narrow(m.confidence) < kBallMinConfidence) return;
+    received_.ball_time = *t;
+    received_.ball_x = narrow(m.x);
+    received_.ball_y = narrow(m.y);
     ++balls_;
   });
   joints_ = create_subscription<LowState>("/low_state", sensor, [this](const LowState& m) { receive(m); });
@@ -76,16 +108,19 @@ Simulation::Simulation(const Config& config, const TopicNames& names)
     throw std::runtime_error("Expected the Studio device sensor remap");
 
   // ROS 시간 타이머는 센서가 사라진 동안에도 동작하고, 시뮬레이션 일시정지 중에는 만료되지 않는다.
-  watchdog_ = rclcpp::create_timer(this, get_clock(), std::chrono::milliseconds(20), [this] { stamp(); });
+  watchdog_ = rclcpp::create_timer(this, get_clock(), Runner::kTick, [this] {
+    const auto t = stamp();
+    if (t && measured_.count && *t - last_tick_ >= std::chrono::duration<double>(Runner::kTick).count())
+      control(false, *t);
+  });
 }
 
-double Simulation::stamp() {
+std::optional<double> Simulation::stamp() {
   if (!get_parameter("use_sim_time").as_bool()) throw std::runtime_error("Simulation clock disabled");
-  runner_.sim_.observe(get_clock()->now().nanoseconds());
-  return runner_.sim_.seconds();
+  return clockStamp(get_clock()->now().nanoseconds(), now_ns_);
 }
 
-void Simulation::requestCustom() {
+void Simulation::requestCustom(double t) {
   auto request = std::make_shared<Rpc::Request>();
   request->msg.api_id = 2000;
   request->msg.body = R"({"mode":3})";
@@ -94,68 +129,68 @@ void Simulation::requestCustom() {
     acknowledged_ = true;
   });
   requested_ = true;
-  runner_.sim_.request();
+  requested_time_ = t;
 }
 
 void Simulation::receive(const LowState& sample) {
-  auto& clock = runner_.sim_;
-  const double t = stamp();
+  const auto t = stamp();
+  if (!t) return;
   ++samples_;
-  if (!clock.sample()) {
-    ++duplicates_;
-    return;
+  const auto state = decode(sample);
+  if (!state) {
+    ++runner_.bad_states_;
+    return;  // 잘못된 표본을 버리고, 마지막 정상 표본의 감시 시각은 그대로 둔다.
   }
-  measured_.joints = decode(sample);
+  // 진단은 표본과 실행 간격을 보기만 한다. 같은 시각의 입력도 실물과 같이 전달한다.
+  if (last_sample_ns_ == now_ns_) ++duplicates_;
+  if (last_sample_ns_ >= 0) max_gap_ns_ = std::max(max_gap_ns_, now_ns_ - last_sample_ns_);
+  last_sample_ns_ = now_ns_;
+  measured_.joints = *state;
   ++measured_.count;
-  Sensors sensors;
-  sensors.mode = clock.modeFresh() ? mode_ : RobotMode::kUnknown;
-  sensors.low_state_ok = true;
-  if (!requested_ && sensors.mode == RobotMode::kPrepare && rpc_->service_is_ready() &&
-      commands_->get_subscription_count() > 0) {
-    if (count_publishers("/joint_ctrl") != 1) throw std::runtime_error("Multiple joint command writers");
-    // 실제 상태 규칙이 먼저 Prepare를 보아야 Custom에서 비상을 벗어날 수 있다.
-    runner_.machine_.update(sensors, t);
-    requestCustom();
-  }
-  if (!acknowledged_ || sensors.mode != RobotMode::kCustom) {
-    if (active_) throw std::runtime_error("Lost simulated Custom mode");
-    return;
-  }
-  // 첫 발행에서 DDS 연결이 늦어져도 다음의 새 표본 전에는 준비 자세로 가지 않는다.
-  const bool first = !active_;
-  const auto check_start = std::chrono::steady_clock::now();
-  if (count_publishers("/joint_ctrl") != 1) throw std::runtime_error("Multiple joint command writers");
-  const auto checked = std::chrono::steady_clock::now();
-  active_ = true;
-  if (!first && !clock.active()) {
-    clock.activate();
-    RCLCPP_INFO(get_logger(), "fresh_feedback sim_ns=%ld first_gap_ns=%ld samples=%lu writes=%lu",
-                clock.ns(), clock.initialGap(), samples_, writes_);
-  }
+  state_time_ = *t;
+  control(true, *t);
+}
+
+void Simulation::control(bool fresh, double t) {
+  last_tick_ = t;
+  auto sensors = Runner::sensorStatus(fresh, measured_.count, state_time_, mode_time_, mode_, t);
+  operator_input_.expire(runner_.machine_, t);
+  const auto writers = count_publishers("/joint_ctrl");
+  if (!writers && !requested_) return;
+  if (writers != 1) throw std::runtime_error("Expected one joint command writer");
+
   const auto previous = runner_.shown_;
+  // 도움은 현재 토픽의 다른 값과 유효 기간에 영향을 주지 않는 별개 허락이다.
+  sensors.getup_allowed = auto_getup_ && previous == MotionState::kFallen;
+  const auto steps = runner_.steps_;
   const auto command = runner_.controlStep(measured_, received_, sensors, t);
-  if (!command || runner_.shown_ == MotionState::kEmergency) throw std::runtime_error("Unconfirmed Custom transition");
-  if (runner_.policy_failed_) throw std::runtime_error("Invalid walk_kick inference");
-  if (first) {
-    if (runner_.shown_ != MotionState::kLimp) throw std::runtime_error("Expected initial simulated limp");
-    clock.firstLimp();
+  if (!runner_.policy_started_) last_step_ns_ = -1;
+  if (steps != runner_.steps_) {
+    // 첫 호출과 정책을 다시 켜기 전의 공백은 제외한다. StepTimer를 건드리지 않는 간격 추정치다.
+    constexpr int64_t period_ns = static_cast<int64_t>(kPolicyDt * 1e9);
+    if (last_step_ns_ >= 0 && now_ns_ - last_step_ns_ >= 2 * period_ns)
+      missed_ += (now_ns_ - last_step_ns_) / period_ns - 1;
+    last_step_ns_ = now_ns_;
   }
-  const auto before_write = std::chrono::steady_clock::now();
+  if (!command) return;
   publish(*command);
-  const auto written = std::chrono::steady_clock::now();
-  report(runner_.shown_ == MotionState::kPolicy && clock.steps > 0);
-  if (first) {
-    const auto elapsed = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
-    RCLCPP_INFO(get_logger(), "first_limp graph_ms=%.3f command_ms=%.3f report_ms=%.3f",
-                elapsed(check_start, checked), elapsed(before_write, written), elapsed(written, std::chrono::steady_clock::now()));
+  if (previous != runner_.shown_ && runner_.shown_ == MotionState::kLimp) runner_.loadPrepare();
+  recovery_.transition(previous, runner_.shown_);
+  if (previous != runner_.shown_)
+    RCLCPP_INFO(get_logger(), "state=%d sim_ns=%ld", static_cast<int>(runner_.shown_), now_ns_);
+  if (!active_ && acknowledged_ && sensors.mode == RobotMode::kCustom) {
+    // 진입 감시는 이 요청 한 번에만 쓴다. 이후에도 매 제어 주기마다 발행자 수를 확인한다.
+    active_ = true;
+    observed_commands_.reset();
   }
-  if (runner_.shown_ != previous)
-    RCLCPP_INFO(get_logger(), "state=%d sim_ns=%ld", static_cast<int>(runner_.shown_), clock.ns());
-  if (first) {
-    // DDS 쓰기와 최초 상태 보고 중에도 다른 스레드에서 /clock이 진행된다.
-    stamp();
-    clock.limpPublished();
+  report(active_ && runner_.shown_ == MotionState::kPolicy && runner_.policy_started_);
+  if (!requested_ && sensors.mode == RobotMode::kPrepare && sensors.low_state_ok && fresh &&
+      rpc_->service_is_ready() && commands_->get_subscription_count() > 1 &&
+      watch_.check(t) == CommandWatch::Verdict::kSafe) {
+    requestCustom(t);
   }
+  if (requested_ && !active_ && t - requested_time_ >= 3.0)
+    throw std::runtime_error("Custom response timeout");
 }
 
 void Simulation::publish(const JointCommand& command) {
@@ -164,14 +199,21 @@ void Simulation::publish(const JointCommand& command) {
     joint.q = command.q[i];
     joint.kp = command.kp[i];
     joint.kd = command.kd[i];
+    joint.weight = 0.f;
   }
   commands_->publish(packet_);
   ++writes_;
 }
 
 void Simulation::report(bool ready) {
-  auto& clock = runner_.sim_;
-  const auto ns = clock.ns();
+  const auto ns = now_ns_;
+  if (reported_ != runner_.shown_ || ready != ready_ || ns >= next_recovery_) {
+    Recovery message;
+    message.data = recovery_.encode(runner_.shown_, ready, ns, active_, auto_getup_);
+    recovery_pub_->publish(message);
+    reported_ = runner_.shown_;
+    next_recovery_ = ns + 200'000'000;
+  }
   if (ready != ready_ || ns >= next_report_) {
     Ready value;
     value.data = ready;
@@ -181,17 +223,25 @@ void Simulation::report(bool ready) {
   }
   if (ns >= next_log_) {
     const auto& goal = runner_.last_goal_;
-    RCLCPP_INFO(get_logger(), "sim_ns=%ld writes=%lu steps=%lu missed=%lu goals=%lu target=%.2f,%.2f,%.2f balls=%lu kick_ticks=%lu",
-                ns, writes_, clock.steps, clock.missed, goals_, goal.x, goal.y, goal.theta, balls_, runner_.kick_ticks_);
-    RCLCPP_INFO(get_logger(), "samples=%lu duplicate_clock=%lu max_gap_ns=%ld getup_steps=%lu getup_missed=%lu",
-                samples_, duplicates_, clock.max_gap, clock.getup_steps, clock.getup_missed);
-    clock.max_gap = 0;
+    RCLCPP_INFO(get_logger(), "sim_ns=%ld writes=%lu steps=%lu missed=%lu goals=%lu target=%.2f,%.2f,%.2f balls=%lu kick_ticks=%lu missed_estimate=true",
+                ns, writes_, runner_.steps_, missed_, goals_, goal.x, goal.y, goal.theta, balls_, runner_.kick_ticks_);
+    RCLCPP_INFO(get_logger(), "samples=%lu duplicate_clock=%lu max_gap_ns=%ld invalid=%d getup_steps=%lu",
+                samples_, duplicates_, max_gap_ns_, runner_.bad_states_.load(), runner_.getup_steps_);
+    max_gap_ns_ = 0;
     next_log_ = ns + 1'000'000'000;
   }
 }
 
 void Simulation::stop() {
+  if (!now_ns_) return;
   if (active_ && mode_ == RobotMode::kCustom && measured_.count && count_publishers("/joint_ctrl") == 1)
     publish(limpCommand(measured_.joints.q));
+  if (rclcpp::ok() && mode_ == RobotMode::kCustom && rpc_->service_is_ready()) {
+    // 종료 시 SDK가 먼저 사라질 수 있으므로 전환을 확인한 것으로 기록하지 않는다.
+    auto request = std::make_shared<Rpc::Request>();
+    request->msg.api_id = 2000;
+    request->msg.body = R"({"mode":0})";
+    rpc_->async_send_request(request);
+  }
   report(false);
 }

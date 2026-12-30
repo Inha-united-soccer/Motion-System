@@ -10,24 +10,20 @@
 
 ## 실행 규격
 
-- Studio 빌더는 `INHA_STUDIO_VIRTUAL_MOTION=1` 환경에서 `-DINHA_ROS_SIM=ON`과 `-DONNXRUNTIME_LIBRARY=<Linux 공유 라이브러리>`를 지정한다. 기본값은 OFF다.
-- 가상 실행 파일은 `inha_studio_motion/lib/inha_studio_motion/motion_runner`다. ROS 2의 `use_sim_time=true`와 Studio의 가상 센서 연결이 필요하다. 시계의 최초 유효 표본을 기다리고, 일시정지 중에는 같은 시각으로 정책을 반복하지 않는다. 역행하면 해당 실행을 중단한다.
-- 실물과 가상이 `motion/runner.cpp`의 제어 단계와 원본 정책·자세 계산을 공유한다. 실물 하드웨어 통신은 기존 Booster SDK를 사용한다. 가상 노드는 `ros/`에서 센서와 목표를 받아 시뮬레이션 시간으로 20ms마다 추론하며 새 상태에 맞춰 SERIAL 22축 명령을 보낸다.
-- 가상 K1은 PREPARE에서 제어권을 넘겨받아 Custom 응답과 상태를 확인한다. 처음 한 번만 가상 STAND·WALK 입력을 제공한다. `/studio/motion_ready`와 관절 명령을 확인한 후 Studio가 지지대를 해제한다. 낙상 후 준비 버튼을 자동으로 다시 누르지 않는다.
-- 가상 `motion_runner` 프로세스는 ROS 초기화 전에 `RMW_FASTRTPS_PUBLICATION_MODE=ASYNCHRONOUS`를 설정한다. Fast DDS가 첫 관절 명령을 전송하는 동안 센서 처리가 밀리는 것을 줄이기 위한 설정이다. `/joint_ctrl`은 Reliable과 깊이 1을 유지한다. 첫 힘 없음 명령 뒤 서로 다른 ROS 시각의 연속 관절 표본을 확인하는 데 최대 500ms를 허용하며, 제어를 시작한 뒤에는 100ms 동안 표본이 없으면 중단한다. 두 제한은 시뮬레이션 시각으로 센다.
-- `steps`와 `missed`는 실행한 정책 횟수와 놓친 시각의 개수다. 처리량이 부족할 때 같은 관측으로 밀린 정책을 몰아서 실행하지 않는다.
-- 모션은 거리계를 따로 발행하지 않는다. 가상 장치와 선수 소스의 거리 보정은 Studio와 해당 선수 구성에서 관리한다.
+실행 파일과 모델·설정 경로는 저장소 루트의 `studio-motion-build.json`에 적는다. `INHA_STUDIO_VIRTUAL_MOTION=1`인 격리 Linux 빌더에서 `-DINHA_ROS_SIM=ON`, `-DONNXRUNTIME_LIBRARY=<Linux 공유 라이브러리>`로 빌드한다. 설치된 ROS 패키지의 share를 작업 디렉터리로 쓴다. 가상 실행에는 ROS 2 `use_sim_time=true`, Studio 가상 센서 연결, `INHA_STUDIO_OPERATOR_BUTTON=1`이 필요하다. 버튼을 보내지 못하는 이전 실행기는 호환 오류로 종료한다.
 
-모션 설정, 네트워크 입출력 규격, 실제 로봇용 안전 감시는 실물 검증 절차를 별도로 거친다.
+실물과 가상은 목표 수치 검사, 관절·모드 입력 제한, 상태 기계, 걷기·킥과 일어나기 모델, StepTimer를 공유한다. ROS 시계가 멈추면 제어 시간도 멈춘다. 추론은 새 표본에서만 수행한다. 잘못된 관절 입력은 버리고 마지막 정상 입력 시각을 유지한다. 20ms 동안 새 관절 입력이 없으면 기존 표본으로 제어를 확인하고, 100ms가 지나거나 모드가 2초 동안 확인되지 않으면 비상 상태에서 힘 없는 명령을 보낸다.
 
-## 가상 K1의 임시 자동 일어나기
+### 기동과 버튼
 
-Studio 1.1.1에서 이 기능을 사용하려면 Motion-System의 `main`을 다시 빌드하고 선수에 연결한 뒤 시작 로그의 `studio_auto_getup=true`를 확인한다. 설정은 가상 모션 실행 파일이 시작할 때 읽는다.
+Studio 장치가 PREPARE에 들어가면 가상 입력 어댑터가 힘 없는 명령을 낸다. 실물 감시기와 같은 CommandWatch가 관절 명령을 구독해서 최근 100ms에 힘 없는 명령을 보았고 500ms 이내에 힘 있는 명령이 없을 때에만 CUSTOM을 요청한다. 가상 장치의 첫 PREPARE와 이 한 번의 모드 요청은 실물에서 작업자가 DAMP를 확인한 뒤 F1을 길게 누르는 절차를 대신한다. 실물의 펌웨어 진입 방식과 SDK 전환 재시도는 가상 장치에서 시험할 수 없다. 종료 때 CUSTOM이면 힘 없는 명령과 DAMP 전환을 요청한다. 장치가 먼저 종료되면 전환을 확인할 수 없다.
 
-선수 브레인이 아직 일어나기 허락을 보내지 않아 가상 모션은 넘어져 누운 상태에서만 그 허락을 대신한다. 목표 토픽이 끊겨도 넘어짐 확인, 머리 보호, 누운 각도와 정지 시간, 시도 횟수와 센서 감시 조건을 모두 통과해야 한다. 실물 실행 파일은 기존 신호를 사용한다.
+외부 가상 조작자가 `/studio/operator_button`에 `std_msgs/msg/UInt8`으로 버튼을 보낸다. STAND는 1/0, WALK는 3/2, F1 비상은 4/5가 각각 누름/해제다. 누른 동안 20Hz로 같은 신호를 반복한다. 0.2초 이상 끊기면 뗀 것으로 처리한다. 처음과 정비 후 모두 `limp`에서 STAND를 누르고 `prepare`에서 STAND를 뗀 뒤 WALK를 누른다. `policy`에서 WALK를 뗀다. 자세 조건과 누름 시간은 실물 상태 기계가 검사한다. `/studio/motion_ready`는 정책이 실행될 때 참이다.
 
-브레인에서 일어나기를 제어하려면 가상 실행 파일의 시작 명령에 `--ros-args -p studio_auto_getup:=false`를 추가한다. 이때는 유효한 목표 메시지의 `angular.x >= 0.5`가 필요하다.
+### 일어나기와 상태 관찰
 
-일어나기 시도 제한과 일어선 자세 유지 시간은 ROS 시각으로 잰다. `getup_steps`와 `getup_missed`는 일어나기 모델이 20 ms마다 실행한 횟수와 놓친 횟수다. 표본이 늦어도 한 표본에서 한 번만 추론한다.
+기본 설정은 `studio_auto_getup=false`다. 선수의 최근 목표에서 `angular.x >= 0.5`일 때 일어나기를 허락한다. 시작 전 환경 변수 `INHA_STUDIO_AUTO_GETUP=1`을 지정하거나 ROS 읽기 전용 시작 매개변수 `studio_auto_getup:=true`를 주면 넘어진 뒤 필요한 허락 하나를 대신한다. 유효한 목표가 없어도 이 허락이 적용된다. 자세·정지·시도 한도·완료 판정은 공통 상태 기계와 모델에서 계산한다. 이 도움을 켠 실행은 선수의 허락 신호 검증에서 제외한다.
 
-임시 허락과 ROS 시간 보정을 함께 되돌리려면 Studio에서 변경 전 커밋 `a3d828f`로 모션을 다시 빌드하고 선수에 연결한다.
+`/studio/recovery_state`는 상태가 바뀌거나 시뮬레이션 시각으로 0.2초마다 보내는 관측용 JSON 문자열이다. `state`, `phase`(CUSTOM 승인 전 `pre_custom`, 승인 뒤 상태 이름), `auto_getup`, `attempts`, `failed`, `completed`, `ready`, `stamp_ns`를 기록한다. 심판·정비 상태를 받아 선수의 명령을 지우거나 기립 횟수를 늘리는 경로는 없다. 심판 정지 중 잘못된 목표가 오면 선수 코드가 보낸 그대로 명령 선택을 거친다.
+
+`steps`는 실행한 걷기 정책 횟수다. `missed`는 연속 실행 사이 통째로 빠진 20ms 간격을 세는 추정치이며 정책이 중단된 시간은 제외한다. `duplicate_clock`은 ROS 수신 시각이 같은 정상 관절 표본 수, `max_gap_ns`는 해당 로그 구간에서 정상 표본 사이의 가장 긴 간격이다.
